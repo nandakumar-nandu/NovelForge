@@ -6,8 +6,20 @@ import {
   ChevronRight, ChevronLeft, PenLine, Target, BookText,
   RefreshCw, AlertCircle, Calendar, Hash
 } from 'lucide-react';
+import BibleEditor from './components/BibleEditor';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
+
+interface StoryBibleData {
+  characters: Array<{
+    id: string; name: string; role: string; description: string;
+    appearance: string; backstory: string; personality: string;
+    keyRelationships: string; arcOverview: string; continuityNotes: string;
+  }>;
+  locations: Array<{ id: string; name: string; description: string; loreContext: string }>;
+  lore: Array<{ id: string; title: string; content: string }>;
+  styleGuide: string;
+}
 
 interface ProjectCard {
   id: string;
@@ -21,9 +33,11 @@ interface ProjectCard {
   stylePreferences?: string;
   chapters: { wordCount: number; status: string }[];
   status: 'planning' | 'writing' | 'editing' | 'completed';
+  storyBible: StoryBibleData;
   createdAt: string;
   updatedAt: string;
 }
+
 
 // ─── Step Indicator Component ──────────────────────────────────────────────────
 
@@ -122,6 +136,9 @@ export default function App() {
   const [projects, setProjects] = useState<ProjectCard[]>([]);
   const [isLoadingProjects, setIsLoadingProjects] = useState(true);
   const [projectsError, setProjectsError] = useState<string | null>(null);
+
+  // Bible editor — tracks which project's Bible is open in the slide-over
+  const [bibleProject, setBibleProject] = useState<ProjectCard | null>(null);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [wizardStep, setWizardStep] = useState(0);
@@ -535,9 +552,19 @@ export default function App() {
                           <span>{formatDate(project.createdAt)}</span>
                         </span>
                       </div>
-                      <a href="#" className="text-xs text-violet-400 hover:text-violet-300 font-semibold transition flex items-center space-x-1">
-                        <span>Open Editor</span><ChevronRight className="w-3 h-3" />
-                      </a>
+                      <div className="flex items-center space-x-2">
+                        <button
+                          id={`btn-view-bible-${project.id}`}
+                          onClick={() => setBibleProject(project)}
+                          className="text-xs text-fuchsia-400 hover:text-fuchsia-300 font-semibold transition flex items-center space-x-1"
+                        >
+                          <BookMarked className="w-3 h-3" /><span>Story Bible</span>
+                        </button>
+                        <span className="text-slate-700">·</span>
+                        <a href="#" className="text-xs text-violet-400 hover:text-violet-300 font-semibold transition flex items-center space-x-1">
+                          <span>Open Editor</span><ChevronRight className="w-3 h-3" />
+                        </a>
+                      </div>
                     </div>
                   </div>
                 );
@@ -783,6 +810,19 @@ export default function App() {
             </form>
           </div>
         </div>
+      )}
+
+      {/* ── BIBLE EDITOR SLIDE-OVER ── */}
+      {bibleProject && (
+        <BibleEditor
+          project={bibleProject}
+          onClose={() => setBibleProject(null)}
+          onSaved={(updated) => {
+            // Update the project in the local list so the card reflects latest data
+            setProjects(prev => prev.map(p => p.id === updated.id ? { ...p, ...updated } : p));
+            setBibleProject(prev => prev ? { ...prev, ...updated } : null);
+          }}
+        />
       )}
     </div>
   );

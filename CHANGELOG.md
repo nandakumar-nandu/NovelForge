@@ -2,7 +2,29 @@
 
 All notable changes to the NovelForge project will be documented in this file.
 
+## [0.3.0] - 2026-07-16 11:28:00+05:30
+
+### Added
+- `openai@^4.52.0` SDK installed in `/backend`.
+- `/backend/src/services/bibleService.ts` — Three exported async functions:
+  - `extractCharacterNames(outline)` — lightweight call to pull named characters from the outline.
+  - `generateStoryBible(project)` — two-phase prompt (system + user) that extracts 8 structured world sections: `worldRules`, `history`, `timeline`, `locations`, `factions`, `magicTechRules`, `terminology`, `namingConventions`. Every prompt section is commented explaining why that instruction produces better output.
+  - `generateCharacterBible(project, storyBible, names)` — parallel per-character extraction with 14-field profiles including `voicePatterns`, `secrets`, `characterArc`, etc. Each character gets a dedicated focused API call for higher quality output.
+- `POST /api/projects/:id/generate-bible` — Orchestrates two-phase generation and persists results to MongoDB.
+- `PATCH /api/projects/:id/bible` — Persists user-edited Story Bible changes back to MongoDB.
+- `/frontend/src/components/BibleEditor.tsx` — Full slide-over panel with:
+  - AI-powered "Generate Bible" button with multi-step loading animation.
+  - Collapsible sections for World Rules, Locations, Lore/Terminology, and Character Bible.
+  - Inline editable `<textarea>` fields for every Story Bible property.
+  - `CharacterCard` sub-component with 9 editable fields per character.
+  - "Save Changes" / "Save All Changes" buttons calling the `PATCH` endpoint.
+  - Secret field reveal/hide toggle for character secrets.
+- "Story Bible" button on each Dashboard project card (`id="btn-view-bible-{id}"`) triggers the slide-over.
+- `OPENAI_MODEL` env var support — defaults to `gpt-4o-mini`, overrideable per deployment.
+- Mermaid sequence diagram added to `README.md` for the Bible generation flow.
+
 ## [0.2.0] - 2026-07-15 17:35:33+05:30
+
 
 ### Added
 - `/shared/types/project.ts` — Fully-documented TypeScript interfaces: `Project`, `StoryBible`, `CharacterBible`, `LocationBible`, `LoreBible`, `ChapterOutline`, `Chapter`, `ContinuityEntry`, `ContinuityLedger`, and `GenerationJob`. Every field includes a JSDoc comment explaining its role in the novel generation pipeline.

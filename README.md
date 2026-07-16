@@ -255,3 +255,55 @@ erDiagram
     PROJECT ||--o{ GENERATION_JOB : "dispatches"
     GENERATION_JOB }o--|| CHAPTER : "writes"
 ```
+
+---
+
+## Story Bible Generation — Sequence Diagram
+
+When a user triggers **"Generate Bible"**, the following multi-phase pipeline executes:
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant FE as Frontend<br/>(BibleEditor)
+    participant API as Express API<br/>(/projects/:id/generate-bible)
+    participant BS as bibleService.ts
+    participant OAI as OpenAI API<br/>(gpt-4o-mini)
+    participant DB as MongoDB
+
+    User->>FE: Click "Generate Bible with AI"
+    FE->>API: POST /api/projects/:id/generate-bible
+    API->>DB: Load Project by ID
+    DB-->>API: Project { title, genre, tone, summary }
+
+    note over API,BS: Phase 1 — World Bible Extraction
+    API->>BS: generateStoryBible(project)
+    BS->>OAI: System prompt (expert world-builder persona)<br/>User prompt (8 structured sections)
+    note over OAI: response_format: json_object<br/>temperature: 0.3
+    OAI-->>BS: { worldRules, history, timeline,<br/>locations[], factions[], magicTechRules,<br/>terminology{}, namingConventions }
+    BS-->>API: StoryBibleOutput
+
+    note over API,BS: Phase 2a — Character Name Extraction
+    API->>BS: extractCharacterNames(outline)
+    BS->>OAI: Lightweight prompt → { characters: string[] }
+    OAI-->>BS: ["Character A", "Character B", ...]
+    BS-->>API: string[]
+
+    note over API,BS: Phase 2b — Character Bible (Parallel)
+    API->>BS: generateCharacterBible(project, storyBible, names)
+    par For each character (Promise.all)
+        BS->>OAI: Focused 14-field character prompt<br/>(cross-referenced with StoryBible context)
+        note over OAI: temperature: 0.4
+        OAI-->>BS: CharacterBibleEntry { name, age,<br/>physicalDescription, voicePatterns,<br/>secrets, characterArc, ... }
+    end
+    BS-->>API: CharacterBibleEntry[]
+
+    note over API,DB: Persistence
+    API->>DB: project.storyBible = { characters, locations, lore, styleGuide }
+    API->>DB: project.save()
+    DB-->>API: Updated Project
+
+    API-->>FE: { success, message, project }
+    FE->>FE: setBible(project.storyBible)
+    FE-->>User: Render collapsible Bible sections
+```

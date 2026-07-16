@@ -103,3 +103,80 @@ After submitting, NovelForge:
 2. Initializes an empty `ContinuityLedger` ready to log facts as chapters are written.
 3. Initializes an empty `StoryBible` ready for character/lore asset creation.
 4. Returns the project to the dashboard where it appears as a **Planning** status card.
+
+---
+
+## Story Bible Generation
+
+### What is a Story Bible?
+
+A Story Bible is a structured knowledge document that captures the immutable rules, history, and world-building assets of your novel. Unlike a synopsis (which summarises *what happens*), a Story Bible defines *what is true* in the world — rules the AI cannot violate, locations it must describe consistently, and factions whose goals must remain coherent across all 80,000+ words.
+
+### How Generation Works
+
+Click the **"Story Bible"** button on any project card to open the Bible Editor slide-over. Click **"Generate Bible with AI"** to trigger the three-phase pipeline:
+
+#### Phase 1 — World Bible Extraction
+
+A carefully engineered system + user prompt is sent to OpenAI with `response_format: json_object`. The prompt extracts eight structured sections:
+
+| Section | What it locks down | Why it matters |
+|---|---|---|
+| `worldRules` | Physics, metaphysics, societal laws | Prevents the AI inventing contradictory rules mid-novel |
+| `history` | Pre-novel world backstory | Grounds character motivations in cause-and-effect history |
+| `timeline` | Story milestones with act positions | Gives the chapter planner a map of narrative progression |
+| `locations` | Name, layout, atmosphere per setting | Prevents location descriptions changing between chapters |
+| `factions` | Goals, members, power balance | Drives conflict logic in political and group scenes |
+| `magicTechRules` | Complete system ruleset | The most commonly hallucinated section — must be precise |
+| `terminology` | World-specific nouns and spellings | Enforces consistent capitalisation and invented words |
+| `namingConventions` | Character/place name rules | Prevents naming anachronisms and clashes |
+
+> [!TIP]
+> The prompt uses `temperature: 0.3` — low temperature means high factual consistency and minimal hallucination. This is intentional: you want rules, not creativity, at this stage.
+
+#### Phase 2 — Character Name Extraction
+
+A lightweight separate call extracts all named characters from the outline. Running this as a separate call (rather than part of the world-bible prompt) keeps the context window focused and is faster/cheaper.
+
+#### Phase 3 — Character Bible (Parallel)
+
+Each named character gets a **dedicated API call** with its own 14-field extraction prompt. Running them in parallel via `Promise.all` keeps generation time manageable even for casts of 8–12 characters.
+
+> [!IMPORTANT]
+> Each character gets its own focused call rather than batching all characters together. This produces noticeably richer profiles because the model has full context-window focus on one character at a time.
+
+### Editing the Story Bible
+
+All Bible sections are fully editable in the slide-over panel. Each section is a collapsible card with inline `<textarea>` inputs — no raw JSON required. After editing, click **"Save All Changes"** to persist to MongoDB via `PATCH /api/projects/:id/bible`.
+
+---
+
+## Character Bible
+
+### 14-Field Character Profiles
+
+Each character profile extracted by `generateCharacterBible()` contains these fields, each serving a specific role in the generation pipeline:
+
+| Field | Generation Role |
+|---|---|
+| `name` | Canonical spelling injected into every scene mentioning this character |
+| `age` | Sets vocabulary, cultural references, and physical capability assumptions |
+| `physicalDescription` | Injected into scene prompts to prevent the AI changing appearance |
+| `personality` | Drives consistent decision-making and reaction patterns |
+| `voicePatterns` | **Single most impactful field for dialogue authenticity** — speech quirks, sentence patterns, vocabulary level |
+| `strengths` | Creates believable competence in relevant scenes |
+| `flaws` | Generates authentic failure moments and interpersonal friction |
+| `fears` | Drives avoidance behaviour; can be exploited by antagonists |
+| `goals` | Feeds the chapter planner's scene-goal assignment |
+| `motivations` | The emotional/ideological engine behind all actions |
+| `secrets` | Stored but **never sent to public chapter prompts** — used only to infer how a character behaves when secrets are at risk |
+| `relationships` | JSON map of character → dynamic; maintains social consistency |
+| `backstory` | Injected into chapters where a character's history is relevant |
+| `characterArc` | Referenced by the chapter planner to track emotional state at each story milestone |
+
+### The `secrets` field
+
+The `secrets` field has a reveal/hide toggle (👁 icon) in the editor. It is stored in the database but intentionally excluded from chapter-generation prompts. Instead, it informs *how* the character behaves (nervous, evasive, deflecting) without the AI explicitly writing "Character X is hiding Y."
+
+> [!NOTE]
+> After generation, review the `voicePatterns` field for each character carefully. This field has the highest impact on dialogue quality and is worth refining manually before beginning chapter generation.

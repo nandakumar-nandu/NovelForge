@@ -3,6 +3,12 @@ import cors from 'cors';
 import dotenv from 'dotenv';
 import { connectMongoDB, connectRedis, getDbStatus } from './config/db';
 import { ProjectModel } from './models/Project';
+import {
+  generateStoryBible,
+  generateCharacterBible,
+  extractCharacterNames,
+} from './services/bibleService';
+
 
 dotenv.config();
 
@@ -100,6 +106,131 @@ app.post('/projects', async (req, res) => {
     res.status(201).json(newProject);
   } catch (error: any) {
     console.error('Error creating project:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// POST /projects/:id/generate-bible
+// Orchestrates the full two-phase Bible generation pipeline:
+//   Phase 1 — Extract the structured world document (Story Bible)
+//   Phase 2 — Extract individual character profiles (Character Bible)
+// Both phases call OpenAI and results are persisted to MongoDB.
+app.post('/projects/:id/generate-bible', async (req, res) => {
+  try {
+    const project = await ProjectModel.findOne({ id: req.params.id });
+    if (!project) return res.status(404).json({ error: 'Project not found' });
+
+    if (!process.env.OPENAI_API_KEY) {
+      return res.status(400).json({ error: 'OPENAI_API_KEY is not set in environment variables' });
+    }
+
+    console.log(`[Bible] Starting Story Bible generation for project: ${project.title}`);
+
+    // Phase 1: Generate the world/lore Story Bible
+    const storyBibleData = await generateStoryBible({
+      title: project.title,
+      genre: project.genre,
+      tone: project.tone,
+      summary: project.summary,
+      targetAudience: project.targetAudience,
+      stylePreferences: project.stylePreferences,
+    });
+
+    console.log(`[Bible] Story Bible generated. Extracting character names...`);
+
+    // Phase 2a: Extract character names from the outline
+    const characterNames = await extractCharacterNames(project.summary);
+    console.log(`[Bible] Found ${characterNames.length} characters: ${characterNames.join(', ')}`);
+
+    // Phase 2b: Generate a Character Bible entry for each named character
+    const characterProfiles = await generateCharacterBible(
+      {
+        title: project.title,
+        genre: project.genre,
+        tone: project.tone,
+        summary: project.summary,
+      },
+      storyBibleData,
+      characterNames
+    );
+
+    // Build lore entries from terminology
+    const loreEntries = Object.entries(storyBibleData.terminology || {}).map(
+      ([term, definition], i) => ({
+        id: `lore-${Date.now()}-${i}`,
+        title: term,
+        content: definition as string,
+      })
+    );
+
+    // Build location entries
+    const locationEntries = (storyBibleData.locations || []).map((loc, i) => ({
+      id: `loc-${Date.now()}-${i}`,
+      name: loc.name,
+      description: `${loc.description}\n\nAtmosphere: ${loc.atmosphere}`,
+      loreContext: '',
+    }));
+
+    // Build character entries from Character Bible profiles
+    const characterEntries = characterProfiles.map((char, i) => ({
+      id: `char-${Date.now()}-${i}`,
+      name: char.name,
+      role: 'supporting' as const, // default; user can edit in the UI
+      description: char.personality,
+      appearance: char.physicalDescription,
+      backstory: char.backstory,
+      personality: char.voicePatterns,
+      keyRelationships: JSON.stringify(char.relationships),
+      arcOverview: char.characterArc,
+      continuityNotes: `Goals: ${char.goals.join(', ')}. Fears: ${char.fears.join(', ')}.`,
+    }));
+
+    // Persist the generated Bible back to MongoDB
+    project.storyBible = {
+      characters: characterEntries,
+      locations: locationEntries,
+      lore: loreEntries,
+      styleGuide: `${storyBibleData.worldRules}\n\n---\n\n${storyBibleData.magicTechRules}\n\n---\n\nNaming: ${storyBibleData.namingConventions}`,
+    };
+    project.updatedAt = new Date().toISOString();
+
+    // Also store the raw generated data as extended metadata on the document
+    (project as any).generatedBible = {
+      storyBible: storyBibleData,
+      characters: characterProfiles,
+      generatedAt: new Date().toISOString(),
+    };
+
+    await project.save();
+
+    console.log(`[Bible] Bible saved to MongoDB for project: ${project.title}`);
+    res.json({
+      success: true,
+      message: `Story Bible and ${characterProfiles.length} Character Bible entries generated`,
+      project,
+    });
+  } catch (error: any) {
+    console.error('[Bible] Generation error:', error.message);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// PATCH /projects/:id/bible
+// Allows the user to save manual edits to the Story Bible from the frontend editor.
+app.patch('/projects/:id/bible', async (req, res) => {
+  try {
+    const project = await ProjectModel.findOne({ id: req.params.id });
+    if (!project) return res.status(404).json({ error: 'Project not found' });
+
+    const { storyBible } = req.body;
+    if (!storyBible) return res.status(400).json({ error: 'storyBible field is required' });
+
+    project.storyBible = storyBible;
+    project.updatedAt = new Date().toISOString();
+    await project.save();
+
+    res.json({ success: true, project });
+  } catch (error: any) {
     res.status(500).json({ error: error.message });
   }
 });
