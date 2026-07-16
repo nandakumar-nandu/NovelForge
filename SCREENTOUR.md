@@ -24,47 +24,92 @@ graph TD
 
 ---
 
-## Planned Interface Screens
+## Implemented Screens
 
-### 1. Project Dashboard (Primary Hub)
-- **Purpose**: Displays the novelist's library of manuscripts, overall word count progress, and active generation statuses.
-- **Key Elements**:
-  - Grid of project cards (Title, Genre, completion percentage, word counts, last updated timestamp).
-  - "New Project" button launching the manuscript creation modal.
-  - Sidebar widget displaying real-time status of BullMQ active tasks (drafting, editing, reflecting).
-  - Database & Redis server health badges in the sidebar.
+### 1. Project Dashboard ✅
 
-### 2. Story Bible Workspace
-- **Purpose**: Manage world-building rules, historical timelines, character profiles, and locations.
-- **Key Elements**:
-  - Category tabs: Characters, Locations, Lore, Style Guides.
-  - Detail panels for each entry with traits like Name, Role, Appearance, Backstory, and Relationship Logs.
-  - Auto-generate asset buttons to let AI draft character sketches from raw premises.
+**Route**: `/` (root)
 
-### 3. Outlining & Chapter Planner
-- **Purpose**: Structure the novel's flow, organize character arrivals, and define narrative beats before generation begins.
-- **Key Elements**:
-  - Horizontal timelines or vertical list of chapters.
-  - Text fields for Chapter Title, Chapter Goal, and Detailed Scene Outlines.
-  - "Assign Characters" dropdowns linking chapters directly to Story Bible characters for context gathering.
+The central command centre for all manuscript work. Implemented in `frontend/src/App.tsx`.
 
-### 4. Interactive Manuscript Editor
-- **Purpose**: The main writing and revision workspace.
-- **Key Elements**:
-  - **Left Pane**: Rich text editor for writing or tweaking the prose.
-  - **Right Pane (Context Panel)**: Sliding drawers showing the current chapter's outline, relevant Story Bible entries, and a critique feedback log.
-  - **Actions Bar**: Buttons to trigger "Generate Next Scene," "Critique Draft," or "Auto-Rewrite Selection."
+**Left Sidebar**:
+- **NovelForge logo** with gradient icon and "AI Writer Engine" subtitle.
+- **Navigation links**: Dashboard (active), Story Bible, Chapter Generator, Agent Workflows, Document Export, Configuration.
+- **Service Health widget** — live-polling `/api/health` every 8 s to display coloured status indicators for the API Gateway, MongoDB, and Redis.
+- **User profile stub** (name + tier badge).
 
-### 5. Worker Queue & Agent Log Center
-- **Purpose**: Complete transparency for background tasks, token consumption, and debugging logs.
-- **Key Elements**:
-  - Table of past and current queue jobs.
-  - Visual timeline showing AI steps: Outline parsing -> Context Hydration -> Prose Drafting -> Editing Critique -> Completed.
-  - Token counters and cost estimates per chapter.
+**Header Bar**:
+- Global search input (placeholder, wired for future implementation).
+- OpenAI connection status badge.
 
-### 6. Configuration Panel
-- **Purpose**: Settings for keys, server endpoints, and model configurations.
-- **Key Elements**:
-  - OpenAI API Key form input.
-  - LLM Model selection parameters (e.g. GPT-4o, GPT-3.5, temperature settings).
-  - Port configurations and MongoDB uri custom paths.
+**Main Content Area**:
+- **Welcome banner** with a gradient headline and the primary **"New Project"** CTA button (`id="btn-new-project"`).
+- **Stats row** — four cards showing: Active Manuscripts, Total Word Count, Chapters Generated, Average Completion %. All values are derived live from the projects API response.
+- **Project list** (`lg:col-span-2`):
+  - Fetches `GET /api/projects` on mount and on manual refresh (`id="btn-refresh-projects"`).
+  - **Loading state**: spinner + "Loading manuscripts from database…"
+  - **Error state**: rose-coloured alert with backend error message and hint to check if the server is running.
+  - **Empty state**: centred icon + "No manuscripts yet" prompt.
+  - **Project cards** (id `project-card-{id}`): title, genre badge, `StatusBadge` component, summary excerpt, audience/tone/style meta-tags, animated word-count progress bar, chapter count, creation date, and "Open Editor" chevron link.
+- **Right column widgets**:
+  - **Active Generation Queue** — simulated BullMQ job list with live progress bars.
+  - **Generation Pipeline** — 4-step numbered list with animated active indicator on step 4.
+
+---
+
+### 2. New Project Form — 3-Step Wizard ✅
+
+**Trigger**: "New Project" button on Dashboard → opens a full-screen backdrop modal.
+
+Implemented as an inline wizard in `App.tsx`, composed of a reusable `StepIndicator` component.
+
+#### `StepIndicator` Component
+
+Renders a horizontal stepper with three named steps: **Concept → Outline → Structure**.
+
+| State | Visual |
+|---|---|
+| Completed step | Filled violet circle with ✓ icon; connector line turns violet |
+| Active step | Violet-border circle with step number; label turns violet |
+| Pending step | Dark circle with grey number; grey connector; grey label |
+
+---
+
+#### Step 1 — Concept (`id="btn-wizard-next"` advances)
+
+| Field | Element | ID |
+|---|---|---|
+| Novel Title | Text input (required) | `input-title` |
+| Genre | `<select>` — 10 genre options | `select-genre` |
+| Target Audience | `<select>` — YA / NA / Adult / Middle Grade | `select-audience` |
+| Prose Tone | Toggle-button pill group — 8 tone options | (inline buttons) |
+
+**Advance condition**: Title must be non-empty.
+
+---
+
+#### Step 2 — Outline (`id="btn-wizard-next"` advances)
+
+| Field | Element | ID |
+|---|---|---|
+| Story Outline / Premise | Large `<textarea>` (10 rows) with live char counter | `input-summary` |
+
+- Blue info box explains what to paste (1–3 pages of synopsis).
+- Amber warning shown if text < 30 chars and user has started typing.
+
+**Advance condition**: Summary must be ≥ 30 characters.
+
+---
+
+#### Step 3 — Structure (`id="btn-wizard-submit"` submits)
+
+| Field | Element | ID |
+|---|---|---|
+| Target Word Count | Number input (step 5000) | `input-wordcount` |
+| Chapter Count | Number input; shows computed words/chapter | `input-chapters` |
+| Writing Style / POV | Toggle-button pill group — 6 style options | (inline buttons) |
+| Configuration Preview | Read-only summary grid of all chosen values | — |
+
+**Submit**: `POST /api/projects` → on success, closes modal and re-fetches project list. Shows `Loader2` spinner and "Forging…" label while request is in-flight.
+
+**Back / Cancel**: `id="btn-wizard-back"` — returns to previous step (or closes modal if on Step 1). `id="btn-close-wizard"` — always closes.

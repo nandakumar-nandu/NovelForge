@@ -147,3 +147,111 @@ To run NovelForge locally:
    npm run dev:backend
    npm run dev:frontend
    ```
+
+---
+
+## Project Schema — Entity Relationship Diagram
+
+The `Project` document is the central data unit in NovelForge. All generation, continuity tracking, and job management data hangs off this single top-level entity:
+
+```mermaid
+erDiagram
+    PROJECT {
+        string id PK
+        string title
+        string genre
+        string targetAudience
+        string tone
+        string summary
+        number targetWordCount
+        number chapterCount
+        string stylePreferences
+        string status
+        string createdAt
+        string updatedAt
+    }
+
+    STORY_BIBLE {
+        string styleGuide
+    }
+
+    CHARACTER_BIBLE {
+        string id PK
+        string name
+        string role
+        string description
+        string appearance
+        string backstory
+        string personality
+        string keyRelationships
+        string arcOverview
+        string continuityNotes
+    }
+
+    LOCATION_BIBLE {
+        string id PK
+        string name
+        string description
+        string loreContext
+    }
+
+    LORE_BIBLE {
+        string id PK
+        string title
+        string content
+    }
+
+    CHAPTER {
+        string id PK
+        string projectId FK
+        number number
+        string title
+        string content
+        string status
+        number wordCount
+        string createdAt
+        string updatedAt
+    }
+
+    CHAPTER_OUTLINE {
+        number chapterNumber
+        string title
+        string synopsis
+        string povCharacter
+        string status
+    }
+
+    CONTINUITY_LEDGER {
+        string[] entries
+    }
+
+    CONTINUITY_ENTRY {
+        string id PK
+        number chapterNumber
+        string factDetails
+        string status
+        string createdAt
+    }
+
+    GENERATION_JOB {
+        string id PK
+        string chapterId FK
+        string status
+        number progress
+        string error
+        string result
+        string createdAt
+        string updatedAt
+    }
+
+    PROJECT ||--|| STORY_BIBLE : "has one"
+    STORY_BIBLE ||--o{ CHARACTER_BIBLE : "contains"
+    STORY_BIBLE ||--o{ LOCATION_BIBLE : "contains"
+    STORY_BIBLE ||--o{ LORE_BIBLE : "contains"
+    PROJECT ||--o{ CHAPTER : "has many"
+    CHAPTER ||--|| CHAPTER_OUTLINE : "guided by"
+    PROJECT ||--|| CONTINUITY_LEDGER : "tracks via"
+    CONTINUITY_LEDGER ||--o{ CONTINUITY_ENTRY : "logs"
+    PROJECT ||--o{ GENERATION_JOB : "dispatches"
+    GENERATION_JOB }o--|| CHAPTER : "writes"
+```
