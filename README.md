@@ -357,3 +357,11 @@ sequenceDiagram
     FE->>FE: setBible(project.storyBible)
     FE-->>User: Render collapsible Bible sections
 ```
+
+
+## Cost Management
+
+NovelForge provides tools to estimate and control your OpenAI API costs:
+- **Cost Estimation**: When creating a project, the dashboard calculates an estimated cost range based on your Target Word Count. It assumes approximately 1.5 tokens per word and accounts for multiple generation/review passes per chapter.
+- **Spending Limits**: Users can set a "Max Spend Limit" in their Account Settings. 
+- **Real-time Monitoring**: The background worker tracks token usage directly from the OpenAI API responses. Before generating each chapter, it checks if the cumulative cost of the project exceeds the user's spending limit. If the limit is reached, generation is paused automatically.

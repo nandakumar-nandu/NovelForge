@@ -10,6 +10,7 @@ import BibleEditor from './components/BibleEditor';
 import PlotOutlinePanel from './components/PlotOutlinePanel';
 import GenerationPanel from './components/GenerationPanel';
 import ChapterEditor from './components/ChapterEditor';
+import AuthScreen from './components/AuthScreen';
 import { io } from 'socket.io-client';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -136,6 +137,55 @@ const STYLES = [
 ];
 
 export default function App() {
+
+  const [token, setToken] = useState<string | null>(localStorage.getItem('token') || null);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [openaiKey, setOpenaiKey] = useState('');
+  const [maxSpendLimit, setMaxSpendLimit] = useState(10);
+  const [isSavingSettings, setIsSavingSettings] = useState(false);
+
+  const handleLogin = (newToken: string) => {
+    localStorage.setItem('token', newToken);
+    setToken(newToken);
+  };
+
+  const handleLogout = () => {
+    localStorage.removeItem('token');
+    setToken(null);
+  };
+
+  const openSettings = async () => {
+    try {
+      const res = await fetchAPI('/api/auth/me');
+      const data = await res.json();
+      if (res.ok) {
+        setOpenaiKey(data.openaiKey || '');
+        setMaxSpendLimit(data.maxSpendLimit || 10);
+      }
+    } catch {}
+    setIsSettingsOpen(true);
+  };
+
+  const saveSettings = async () => {
+    setIsSavingSettings(true);
+    try {
+      await fetchAPI('/api/auth/me', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ openaiKey, maxSpendLimit })
+      });
+      setIsSettingsOpen(false);
+    } finally {
+      setIsSavingSettings(false);
+    }
+  };
+
+  const fetchAPI = async (url: string, options: any = {}) => {
+    const headers = { ...options.headers };
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+    return fetch(url, { ...options, headers });
+  };
+
   // ── State ────────────────────────────────────────────────────────────────────
   const [projects, setProjects] = useState<ProjectCard[]>([]);
   const [isLoadingProjects, setIsLoadingProjects] = useState(true);
@@ -185,7 +235,7 @@ export default function App() {
     setIsLoadingProjects(true);
     setProjectsError(null);
     try {
-      const res = await fetch('/api/projects');
+      const res = await fetchAPI('/api/projects');
       if (!res.ok) throw new Error(`Server error: ${res.status}`);
       const data = await res.json();
       setProjects(data);
@@ -202,7 +252,7 @@ export default function App() {
   useEffect(() => {
     const checkHealth = async () => {
       try {
-        const res = await fetch('/api/health');
+        const res = await fetchAPI('/api/health');
         if (res.ok) {
           const data = await res.json();
           setHealthStatus({
@@ -224,7 +274,7 @@ export default function App() {
 
   // ── Socket.io: live job progress from BullMQ ──────────────────────────────────
   useEffect(() => {
-    const socket = io('/', { transports: ['websocket'] });
+    const socket = io('/', { transports: ['websocket'], auth: { token } });
 
     socket.on('job-progress', ({ jobId, progress }: { jobId: string; progress: number }) => {
       const proj = projects.find(p => p.id === jobId);
@@ -264,7 +314,7 @@ export default function App() {
     e.preventDefault();
     setIsSubmitting(true);
     try {
-      const res = await fetch('/api/projects', {
+      const res = await fetchAPI('/api/projects', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title, genre, targetAudience, tone, summary, targetWordCount, chapterCount, stylePreferences }),
@@ -295,8 +345,55 @@ export default function App() {
   };
 
   // ── Render ────────────────────────────────────────────────────────────────────
+  if (!token) return <AuthScreen onLogin={handleLogin} />;
+
   return (
     <div className="flex min-h-screen bg-[#070709] text-slate-100 font-sans">
+        {/* Settings Modal */}
+        {isSettingsOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm px-4">
+            <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl w-full max-w-md shadow-2xl">
+              <h2 className="text-xl font-bold mb-4 flex items-center"><Settings className="w-5 h-5 mr-2 text-violet-400" /> Account Settings</h2>
+              
+              <div className="space-y-4">
+                <div>
+                  <label className="block text-xs font-bold text-slate-400 uppercase mb-1">OpenAI API Key</label>
+                  <input
+                    type="password"
+                    value={openaiKey}
+                    onChange={e => setOpenaiKey(e.target.value)}
+                    className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm text-slate-200 focus:outline-none focus:border-violet-500"
+                    placeholder="sk-..."
+                  />
+                  <p className="text-[10px] text-slate-500 mt-1">Required for generating novel content. Stored securely.</p>
+                </div>
+                
+                <div>
+                  <label className="block text-xs font-bold text-slate-400 uppercase mb-1">Max Spend Limit (USD)</label>
+                  <input
+                    type="number"
+                    value={maxSpendLimit}
+                    onChange={e => setMaxSpendLimit(parseFloat(e.target.value))}
+                    className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm text-slate-200 focus:outline-none focus:border-violet-500"
+                  />
+                  <p className="text-[10px] text-slate-500 mt-1">Worker will pause generation if cost exceeds this limit.</p>
+                </div>
+              </div>
+
+              <div className="flex justify-end space-x-3 mt-6">
+                <button onClick={() => setIsSettingsOpen(false)} className="px-4 py-2 text-sm text-slate-400 hover:text-white">Cancel</button>
+                <button
+                  onClick={saveSettings}
+                  disabled={isSavingSettings}
+                  className="px-4 py-2 bg-violet-600 hover:bg-violet-500 text-white text-sm font-semibold rounded-lg disabled:opacity-50"
+                >
+                  {isSavingSettings ? 'Saving...' : 'Save Settings'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
       {/* BACKGROUND GLOW ORBS */}
       <div className="absolute top-[-10%] left-[-10%] w-[500px] h-[500px] bg-purple-900/10 rounded-full blur-[120px] pointer-events-none" />
       <div className="absolute bottom-[-10%] right-[-10%] w-[600px] h-[600px] bg-violet-900/10 rounded-full blur-[150px] pointer-events-none" />
@@ -376,13 +473,23 @@ export default function App() {
               </div>
             </div>
           </div>
-          <div className="flex items-center space-x-3 p-1">
-            <div className="w-8 h-8 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center">
-              <User className="w-4 h-4 text-slate-400" />
+                    <div className="flex items-center justify-between p-1">
+            <div className="flex items-center space-x-3">
+              <div className="w-8 h-8 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center">
+                <User className="w-4 h-4 text-slate-400" />
+              </div>
+              <div>
+                <p className="text-xs font-semibold text-slate-300 leading-none">Novelist</p>
+                <span className="text-[10px] text-slate-500">Free Tier Account</span>
+              </div>
             </div>
-            <div>
-              <p className="text-xs font-semibold text-slate-300 leading-none">Novelist</p>
-              <span className="text-[10px] text-slate-500">Free Tier Account</span>
+            <div className="flex space-x-1">
+              <button onClick={openSettings} title="Settings" className="p-1.5 hover:bg-slate-800 rounded text-slate-400 hover:text-white transition">
+                <Settings className="w-4 h-4" />
+              </button>
+              <button onClick={handleLogout} title="Logout" className="p-1.5 hover:bg-rose-900/30 rounded text-rose-500 hover:text-rose-400 transition">
+                <X className="w-4 h-4" />
+              </button>
             </div>
           </div>
         </div>

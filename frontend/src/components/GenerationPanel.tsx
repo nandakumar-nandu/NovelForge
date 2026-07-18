@@ -131,6 +131,8 @@ export default function GenerationPanel({ project, onClose, onJobStarted }: Gene
     } finally {
       setIsQueuing(false);
     }
+  };
+
   const handleControl = (action: 'pause' | 'resume' | 'stop') => {
     if (!jobEntry || !socketRef.current) return;
     addLog(`Sending ${action} command...`);
@@ -329,16 +331,6 @@ export default function GenerationPanel({ project, onClose, onJobStarted }: Gene
                       <span>Retry Failed Job</span>
                     </button>
                   )}
-                </div>
-              </div>
-                  <span>Progress</span>
-                  <span>{jobEntry.progress}%</span>
-                </div>
-                <div className="h-2 bg-slate-900 rounded-full overflow-hidden">
-                  <div
-                    className="h-full rounded-full bg-gradient-to-r from-violet-600 to-fuchsia-600 transition-all duration-500"
-                    style={{ width: `${jobEntry.progress}%` }}
-                  />
                 </div>
               </div>
             </div>

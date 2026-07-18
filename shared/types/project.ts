@@ -217,6 +217,8 @@ export interface PlotStructure {
 export interface Project {
   /** Unique database ID of the project. */
   id: string;
+  /** ID of the user who owns this project. */
+  userId: string;
   /** Title of the novel. */
   title: string;
   /** Main genre of the book. */

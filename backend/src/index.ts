@@ -2,6 +2,9 @@ import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import { connectMongoDB, connectRedis, getDbStatus } from './config/db';
+import jwt from 'jsonwebtoken';
+import { User } from './models/User';
+import { authenticateToken, AuthRequest } from './middleware/auth';
 import { ProjectModel } from './models/Project';
 import {
   generateStoryBible,
@@ -124,10 +127,54 @@ app.get('/health', (req, res) => {
   });
 });
 
-// Projects API Endpoint - List projects
-app.get('/projects', async (req, res) => {
+
+app.post('/auth/register', async (req, res) => {
   try {
-    const projects = await ProjectModel.find().sort({ createdAt: -1 });
+    const { email, password } = req.body;
+    const existing = await User.findOne({ email });
+    if (existing) return res.status(400).json({ error: 'Email in use' });
+    const user = new User({ email, password });
+    await user.save();
+    const token = jwt.sign({ userId: user._id }, process.env.JWT_SECRET || 'supersecret');
+    res.json({ token, user: { email: user.email, maxSpendLimit: user.maxSpendLimit } });
+  } catch (error: any) { res.status(500).json({ error: error.message }); }
+});
+
+app.post('/auth/login', async (req, res) => {
+  try {
+    const { email, password } = req.body;
+    const user: any = await User.findOne({ email });
+    if (!user) return res.status(400).json({ error: 'Invalid credentials' });
+    const isMatch = await user.comparePassword(password);
+    if (!isMatch) return res.status(400).json({ error: 'Invalid credentials' });
+    const token = jwt.sign({ userId: user._id }, process.env.JWT_SECRET || 'supersecret');
+    res.json({ token, user: { email: user.email, openaiKey: user.openaiKey, maxSpendLimit: user.maxSpendLimit, currentSpend: user.currentSpend } });
+  } catch (error: any) { res.status(500).json({ error: error.message }); }
+});
+
+app.get('/user/settings', authenticateToken, async (req: AuthRequest, res: express.Response) => {
+  try {
+    const user = await User.findById((req as any).userId);
+    if (!user) return res.status(404).json({ error: 'User not found' });
+    res.json({ email: user.email, openaiKey: user.openaiKey, maxSpendLimit: user.maxSpendLimit, currentSpend: user.currentSpend });
+  } catch (error: any) { res.status(500).json({ error: error.message }); }
+});
+
+app.patch('/user/settings', authenticateToken, async (req: AuthRequest, res: express.Response) => {
+  try {
+    const user = await User.findById((req as any).userId);
+    if (!user) return res.status(404).json({ error: 'User not found' });
+    if (req.body.openaiKey !== undefined) user.openaiKey = req.body.openaiKey;
+    if (req.body.maxSpendLimit !== undefined) user.maxSpendLimit = req.body.maxSpendLimit;
+    await user.save();
+    res.json({ success: true, user: { email: user.email, openaiKey: user.openaiKey, maxSpendLimit: user.maxSpendLimit, currentSpend: user.currentSpend } });
+  } catch (error: any) { res.status(500).json({ error: error.message }); }
+});
+
+// Projects API Endpoint - List projects
+app.get('/projects', authenticateToken, async (req: AuthRequest, res: express.Response) => {
+  try {
+    const projects = await ProjectModel.find({ userId: (req as any).userId }).sort({ createdAt: -1 });
     res.json(projects);
   } catch (error: any) {
     res.status(500).json({ error: error.message });
@@ -135,7 +182,7 @@ app.get('/projects', async (req, res) => {
 });
 
 // Projects API Endpoint - Create project
-app.post('/projects', async (req, res) => {
+app.post('/projects', authenticateToken, async (req: AuthRequest, res: express.Response) => {
   try {
     const { title, genre, targetAudience, tone, summary, targetWordCount, chapterCount, stylePreferences } = req.body;
     
@@ -172,6 +219,7 @@ app.post('/projects', async (req, res) => {
 
     const projectData = {
       id: projectId,
+      userId: (req as any).userId,
       title,
       genre,
       targetAudience: targetAudience || 'General Audience',
@@ -218,7 +266,7 @@ app.post('/projects', async (req, res) => {
 // Both phases call OpenAI and results are persisted to MongoDB.
 app.post('/projects/:id/generate-bible', async (req, res) => {
   try {
-    const project = await ProjectModel.findOne({ id: req.params.id });
+    const project = await ProjectModel.findOne({ id: req.params.id, userId: (req as any).userId });
     if (!project) return res.status(404).json({ error: 'Project not found' });
 
     if (!process.env.OPENAI_API_KEY) {
@@ -334,7 +382,7 @@ app.post('/projects/:id/generate-bible', async (req, res) => {
 // Orchestrates plot generation and detailed chapter outline blueprints.
 app.post('/projects/:id/generate-plot', async (req, res) => {
   try {
-    const project = await ProjectModel.findOne({ id: req.params.id });
+    const project = await ProjectModel.findOne({ id: req.params.id, userId: (req as any).userId });
     if (!project) return res.status(404).json({ error: 'Project not found' });
 
     if (!process.env.OPENAI_API_KEY) {
@@ -426,9 +474,9 @@ app.post('/projects/:id/generate-plot', async (req, res) => {
 
 // PATCH /projects/:id/bible
 // Allows the user to save manual edits to the Story Bible from the frontend editor.
-app.patch('/projects/:id/bible', async (req, res) => {
+app.patch('/projects/:id/bible', authenticateToken, async (req: AuthRequest, res: express.Response) => {
   try {
-    const project = await ProjectModel.findOne({ id: req.params.id });
+    const project = await ProjectModel.findOne({ id: req.params.id, userId: (req as any).userId });
     if (!project) return res.status(404).json({ error: 'Project not found' });
 
     const { storyBible } = req.body;
@@ -446,9 +494,9 @@ app.patch('/projects/:id/bible', async (req, res) => {
 
 // POST /projects/:id/generate-novel
 // Enqueues the background job for chapter-by-chapter generation
-app.post('/projects/:id/generate-novel', async (req, res) => {
+app.post('/projects/:id/generate-novel', authenticateToken, async (req: AuthRequest, res: express.Response) => {
   try {
-    const project = await ProjectModel.findOne({ id: req.params.id });
+    const project = await ProjectModel.findOne({ id: req.params.id, userId: (req as any).userId });
     if (!project) return res.status(404).json({ error: 'Project not found' });
 
     if (!project.plot) {
@@ -482,9 +530,9 @@ app.post('/projects/:id/generate-novel', async (req, res) => {
 
 // PATCH /projects/:id/chapters/:chapterId
 // Update a chapter's content manually via the frontend editor
-app.patch('/projects/:id/chapters/:chapterId', async (req, res) => {
+app.patch('/projects/:id/chapters/:chapterId', authenticateToken, async (req: AuthRequest, res: express.Response) => {
   try {
-    const project = await ProjectModel.findOne({ id: req.params.id });
+    const project = await ProjectModel.findOne({ id: req.params.id, userId: (req as any).userId });
     if (!project) return res.status(404).json({ error: 'Project not found' });
 
     const chapter = project.chapters.find((c: any) => c.id === req.params.chapterId);
@@ -511,9 +559,9 @@ app.patch('/projects/:id/chapters/:chapterId', async (req, res) => {
 
 // POST /projects/:id/chapters/:chapterId/regenerate
 // Enqueues the background job for regenerating ONE specific chapter
-app.post('/projects/:id/chapters/:chapterId/regenerate', async (req, res) => {
+app.post('/projects/:id/chapters/:chapterId/regenerate', authenticateToken, async (req: AuthRequest, res: express.Response) => {
   try {
-    const project = await ProjectModel.findOne({ id: req.params.id });
+    const project = await ProjectModel.findOne({ id: req.params.id, userId: (req as any).userId });
     if (!project) return res.status(404).json({ error: 'Project not found' });
 
     const chapter = project.chapters.find((c: any) => c.id === req.params.chapterId);
@@ -546,9 +594,9 @@ app.post('/projects/:id/chapters/:chapterId/regenerate', async (req, res) => {
 
 // GET /projects/:id/export?format=docx|txt
 // Exports the compiled novel into a single document file.
-app.get('/projects/:id/export', async (req, res) => {
+app.get('/projects/:id/export', authenticateToken, async (req: AuthRequest, res: express.Response) => {
   try {
-    const project = await ProjectModel.findOne({ id: req.params.id });
+    const project = await ProjectModel.findOne({ id: req.params.id, userId: (req as any).userId });
     if (!project) return res.status(404).json({ error: 'Project not found' });
     
     const format = req.query.format || 'txt';

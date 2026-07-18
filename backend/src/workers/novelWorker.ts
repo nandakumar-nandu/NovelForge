@@ -1,14 +1,11 @@
 import { Worker } from 'bullmq';
 import OpenAI from 'openai';
 import { ProjectModel } from '../models/Project';
+import { User } from '../models/User';
 
 const MODEL = process.env.OPENAI_MODEL || 'gpt-4o-mini';
 
-const getClient = () =>
-  new OpenAI({
-    apiKey: process.env.OPENAI_API_KEY,
-    timeout: 180_000, // 3-minute timeout for heavy prose writing
-  });
+
 
 // ─── ARCHITECTURE DECISION COMMENT ──────────────────────────────────────────
 // BullMQ runs in a persistent Node.js worker process completely decoupled from
@@ -29,11 +26,28 @@ export const novelWorker = new Worker(
     const { projectId, chapterId } = job.data;
     console.log(`[NovelWorker] Starting manuscript generation for project: ${projectId}${chapterId ? ` (Chapter Regeneration: ${chapterId})` : ''}`);
 
-    const client = getClient();
+    
 
     // Fetch the project from MongoDB
+    
     const project = await ProjectModel.findOne({ id: projectId });
     if (!project) throw new Error(`Project ${projectId} not found`);
+
+    // Fetch user and check spend limits
+    const user: any = await User.findById(project.userId);
+    if (!user) throw new Error('User not found');
+    if (!user.openaiKey) throw new Error('OpenAI API key missing. Please set it in Settings.');
+    if (user.currentSpend >= user.maxSpendLimit) {
+       project.status = 'planning'; // or some paused state
+       await project.save();
+       throw new Error('Maximum spend limit reached. Generation paused.');
+    }
+
+    const client = new OpenAI({
+      apiKey: user.openaiKey,
+      timeout: 180_000,
+    });
+
 
     // Mark project as writing
     project.status = 'writing';
@@ -167,7 +181,17 @@ Do not write introduction, epilogue notes, or markdown headers. Start directly w
         ],
       });
 
+      
       const prose = response.choices[0]?.message?.content;
+      const tokens = response.usage?.total_tokens || 0;
+      const cost = (tokens / 1000000) * 10.00; // rough average cost $10/1M tokens
+      user.currentSpend += cost;
+      await user.save();
+
+      if (user.currentSpend >= user.maxSpendLimit) {
+         throw new Error('Maximum spend limit reached during generation. Pausing.');
+      }
+
       if (!prose) throw new Error(`OpenAI failed to return prose for Chapter ${chapter.number}`);
 
       // ── STEP 3: IMMEDIATE PERSISTENCE ───────────────────────────────────────
@@ -213,7 +237,13 @@ Do not write introduction, epilogue notes, or markdown headers. Start directly w
           ],
         });
 
+        
         const obsRaw = observationResponse.choices[0]?.message?.content || '{"facts":[]}';
+        const obsTokens = observationResponse.usage?.total_tokens || 0;
+        const obsCost = (obsTokens / 1000000) * 10.00;
+        user.currentSpend += obsCost;
+        await user.save();
+
         const obsParsed = JSON.parse(obsRaw);
         if (Array.isArray(obsParsed.facts)) {
           // If regenerating, clear out any previous facts recorded for this chapter

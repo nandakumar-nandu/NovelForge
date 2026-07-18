@@ -128,6 +128,7 @@ const PlotStructureSchema = new Schema({
 
 const ProjectSchema = new Schema<IProject & Document>({
   id: { type: String, required: true, unique: true },
+  userId: { type: String, required: true },
   title: { type: String, required: true },
   genre: { type: String, required: true },
   targetAudience: { type: String, required: true },
