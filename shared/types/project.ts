@@ -23,6 +23,15 @@ export interface CharacterBible {
   arcOverview?: string;
   /** Dynamic continuity logs updated by the system after chapters are written (e.g., "lost their right arm in Chapter 5"). */
   continuityNotes?: string;
+  
+  // New fields from Commit 3
+  age?: string;
+  strengths?: string[];
+  flaws?: string[];
+  fears?: string[];
+  goals?: string[];
+  motivations?: string;
+  secrets?: string;
 }
 
 /**
@@ -66,6 +75,15 @@ export interface StoryBible {
   lore: LoreBible[];
   /** Style directions, vocabulary guidelines, or structural mandates. */
   styleGuide?: string;
+
+  // New fields from Commit 3
+  worldRules?: string;
+  history?: string;
+  timeline?: string;
+  magicTechRules?: string;
+  namingConventions?: string;
+  factions?: Array<{ name: string; description: string; goals: string; members: string }>;
+  terminology?: Record<string, string>;
 }
 
 /**
@@ -94,6 +112,16 @@ export interface ChapterOutline {
   };
   /** Status tracking the planning stage of this chapter outline. */
   status: 'pending' | 'drafted' | 'approved';
+
+  // New detailed fields from Commit 4
+  location?: string;
+  purpose?: string;
+  conflict?: string;
+  characterDevelopment?: string;
+  informationRevealed?: string;
+  closingHook?: string;
+  targetWordCount?: number;
+  continuityFactsNeeded?: string[];
 }
 
 /**
@@ -171,6 +199,18 @@ export interface GenerationJob {
   updatedAt: string;
 }
 
+export interface PlotStructure {
+  openingHook: string;
+  incitingIncident: string;
+  mainConflict: string;
+  turningPoints: string[];
+  midpoint: string;
+  majorReversal: string;
+  lowestPoint: string;
+  climax: string;
+  resolution: string;
+}
+
 /**
  * Top-level manuscript container representing a novel project in NovelForge.
  */
@@ -195,6 +235,8 @@ export interface Project {
   stylePreferences?: string;
   /** The Story Bible tracking worldbuilding assets. */
   storyBible: StoryBible;
+  /** The plot structure outlines. */
+  plot?: PlotStructure;
   /** List of chapters comprising the manuscript. */
   chapters: Chapter[];
   /** Chronological history of established facts. */

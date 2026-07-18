@@ -8,6 +8,10 @@ import {
   generateCharacterBible,
   extractCharacterNames,
 } from './services/bibleService';
+import {
+  generatePlotStructure,
+  generateChapterOutlines,
+} from './services/plotService';
 
 
 dotenv.config();
@@ -91,7 +95,19 @@ app.post('/projects', async (req, res) => {
       targetWordCount,
       chapterCount,
       stylePreferences: stylePreferences || '',
-      storyBible: { characters: [], locations: [], lore: [], styleGuide: stylePreferences || '' },
+      storyBible: {
+        characters: [],
+        locations: [],
+        lore: [],
+        styleGuide: stylePreferences || '',
+        worldRules: '',
+        history: '',
+        timeline: '',
+        magicTechRules: '',
+        namingConventions: '',
+        factions: [],
+        terminology: {},
+      },
       chapters,
       continuityLedger: { entries: [] },
       jobs: [],
@@ -183,6 +199,13 @@ app.post('/projects/:id/generate-bible', async (req, res) => {
       keyRelationships: JSON.stringify(char.relationships),
       arcOverview: char.characterArc,
       continuityNotes: `Goals: ${char.goals.join(', ')}. Fears: ${char.fears.join(', ')}.`,
+      age: char.age,
+      strengths: char.strengths,
+      flaws: char.flaws,
+      fears: char.fears,
+      goals: char.goals,
+      motivations: char.motivations,
+      secrets: char.secrets,
     }));
 
     // Persist the generated Bible back to MongoDB
@@ -191,6 +214,13 @@ app.post('/projects/:id/generate-bible', async (req, res) => {
       locations: locationEntries,
       lore: loreEntries,
       styleGuide: `${storyBibleData.worldRules}\n\n---\n\n${storyBibleData.magicTechRules}\n\n---\n\nNaming: ${storyBibleData.namingConventions}`,
+      worldRules: storyBibleData.worldRules,
+      history: storyBibleData.history,
+      timeline: storyBibleData.timeline,
+      magicTechRules: storyBibleData.magicTechRules,
+      namingConventions: storyBibleData.namingConventions,
+      factions: storyBibleData.factions,
+      terminology: storyBibleData.terminology,
     };
     project.updatedAt = new Date().toISOString();
 
@@ -211,6 +241,100 @@ app.post('/projects/:id/generate-bible', async (req, res) => {
     });
   } catch (error: any) {
     console.error('[Bible] Generation error:', error.message);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// POST /projects/:id/generate-plot
+// Orchestrates plot generation and detailed chapter outline blueprints.
+app.post('/projects/:id/generate-plot', async (req, res) => {
+  try {
+    const project = await ProjectModel.findOne({ id: req.params.id });
+    if (!project) return res.status(404).json({ error: 'Project not found' });
+
+    if (!process.env.OPENAI_API_KEY) {
+      return res.status(400).json({ error: 'OPENAI_API_KEY is not set in environment variables' });
+    }
+
+    console.log(`[Plot] Starting plot generation for project: ${project.title}`);
+
+    // Phase 1: Generate the high-level Plot Structure
+    const plotStructure = await generatePlotStructure(
+      {
+        title: project.title,
+        genre: project.genre,
+        tone: project.tone,
+        summary: project.summary,
+        stylePreferences: project.stylePreferences,
+      },
+      project.storyBible,
+      project.storyBible.characters
+    );
+
+    console.log(`[Plot] Plot structure generated. Generating detailed chapter outlines...`);
+
+    // Phase 2: Generate detailed chapter outlines
+    const chapterOutlines = await generateChapterOutlines(
+      {
+        title: project.title,
+        genre: project.genre,
+        tone: project.tone,
+        summary: project.summary,
+        targetWordCount: project.targetWordCount,
+        chapterCount: project.chapterCount,
+        stylePreferences: project.stylePreferences,
+        storyBible: project.storyBible,
+      },
+      plotStructure
+    );
+
+    console.log(`[Plot] Chapter outlines generated. Mapping to MongoDB...`);
+
+    // Map the returned chapter outlines to existing chapter slots in the project
+    const updatedChapters = project.chapters.map((ch: any, idx: number) => {
+      // Find matching outline or fallback to index matching
+      const outline = chapterOutlines.find(o => o.number === ch.number) || chapterOutlines[idx];
+      if (!outline) return ch;
+
+      return {
+        ...ch.toObject(),
+        title: outline.title || ch.title,
+        outline: {
+          chapterNumber: ch.number,
+          title: outline.title || ch.title,
+          synopsis: outline.purpose || ch.outline.synopsis,
+          povCharacter: outline.POV || ch.outline.povCharacter,
+          keyEvents: outline.events || ch.outline.keyEvents,
+          bibleAssetsToHydrate: ch.outline.bibleAssetsToHydrate || { characters: [], locations: [], lore: [] },
+          status: 'pending' as const,
+          location: outline.location,
+          purpose: outline.purpose,
+          conflict: outline.conflict,
+          characterDevelopment: outline.characterDevelopment,
+          informationRevealed: outline.informationRevealed,
+          closingHook: outline.closingHook,
+          targetWordCount: outline.targetWordCount,
+          continuityFactsNeeded: outline.continuityFactsNeeded,
+        },
+        status: 'outlining' as const, // shift to outlining status
+        updatedAt: new Date().toISOString(),
+      };
+    });
+
+    project.plot = plotStructure;
+    project.chapters = updatedChapters as any;
+    project.updatedAt = new Date().toISOString();
+
+    await project.save();
+
+    console.log(`[Plot] Plot and chapter outlines successfully saved for project: ${project.title}`);
+    res.json({
+      success: true,
+      message: 'Plot structure and detailed chapter outlines generated successfully',
+      project,
+    });
+  } catch (error: any) {
+    console.error('[Plot] Generation error:', error.message);
     res.status(500).json({ error: error.message });
   }
 });

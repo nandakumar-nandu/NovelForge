@@ -4,24 +4,17 @@ NovelForge is an AI-powered workspace for creating full-length novels. Instead o
 
 ---
 
-## Technical Stack Decisions
+## Technical Stack
 
-We selected a robust, scalable stack suited for asynchronous generative AI workloads. Below is our rationale:
+We selected a modern, highly performant stack to handle complex asynchronous AI generation workloads:
 
-### 1. React + TypeScript + Vite (Frontend)
-- **Why**: React's component-driven architecture is ideal for constructing dense, interactive dashboard workspaces (editor view, story bible panels, queue monitoring). Vite offers lightning-fast HMR and bundle speeds compared to classic create-react-app setups. TypeScript adds robust interfaces matching our backend payloads.
-
-### 2. Node.js + Express + TypeScript (Backend)
-- **Why**: Express provides a light, non-opinionated API framework. Keeping both frontend and backend in TypeScript allows us to share core schemas (e.g. `Project`, `Chapter`, `StoryBible`) in a `/shared` package, minimizing serialization bugs. Node's non-blocking I/O easily orchestrates database operations, API requests, and job submissions.
-
-### 3. MongoDB (Database)
-- **Why**: Novels are hierarchical but polymorphic documents: chapters contain arbitrary scenes, and the "Story Bible" dynamically grows (containing custom lists of characters, locations, lore entries, and timeline schemas). MongoDB's flexible BSON document model stores nested structures like the `StoryBible` and character indexes far more naturally than rigid SQL joins.
-
-### 4. Redis + BullMQ (Job Queue)
-- **Why**: Generating a single chapter (~2,000-4,000 words) using LLMs can take 30 to 120 seconds because of multi-pass refinement, character checks, and critique steps. HTTP requests would time out. BullMQ provides a robust Redis-backed queue to manage these jobs asynchronously with full tracking, retries, and active progress reporting.
-
-### 5. OpenAI API (AI Intelligence)
-- **Why**: OpenAI models (such as GPT-4o) exhibit industry-leading instruction-following capabilities, which are essential for aligning prose style to custom style guides and analyzing chapter outline structures without dropping minor narrative instructions.
+| Layer | Technologies & Badges |
+|---|---|
+| **Frontend** | [![React](https://img.shields.io/badge/React-v18.2.0-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://reactjs.org/) [![Vite](https://img.shields.io/badge/Vite-v5.2.8-646CFF?style=for-the-badge&logo=vite&logoColor=white)](https://vitejs.dev/) [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-v3.4.3-38B2AC?style=for-the-badge&logo=tailwindcss&logoColor=white)](https://tailwindcss.com/) [![TypeScript](https://img.shields.io/badge/TypeScript-v5.2.2-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/) |
+| **Backend** | [![Node.js](https://img.shields.io/badge/Node.js-v18+-339933?style=for-the-badge&logo=nodedotjs&logoColor=white)](https://nodejs.org/) [![Express](https://img.shields.io/badge/Express-v4.19.2-000000?style=for-the-badge&logo=express&logoColor=white)](https://expressjs.com/) [![TypeScript](https://img.shields.io/badge/TypeScript-v5.4.5-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/) |
+| **Database** | [![MongoDB](https://img.shields.io/badge/MongoDB-v8.3.1-47A248?style=for-the-badge&logo=mongodb&logoColor=white)](https://www.mongodb.com/) |
+| **Queue & Cache** | [![Redis](https://img.shields.io/badge/Redis-v5.4.1-DC382D?style=for-the-badge&logo=redis&logoColor=white)](https://redis.io/) [![BullMQ](https://img.shields.io/badge/BullMQ-v5.8.3-FF3E00?style=for-the-badge&logo=bull&logoColor=white)](https://bullmq.io/) |
+| **AI Engine** | [![OpenAI API](https://img.shields.io/badge/OpenAI_API-v4.104.0-412991?style=for-the-badge&logo=openai&logoColor=white)](https://openai.com/) |
 
 ---
 
@@ -85,6 +78,33 @@ flowchart TD
     Outline --> GetOutline
     UpdateBible --> |Is there a next chapter?| GetOutline
     UpdateBible --> |All Chapters Done| End([10. Final Compile & DOCX Download])
+```
+
+---
+
+## Pre-Generation Pipeline Flowchart
+
+Before the background writing workers start drafting prose, NovelForge executes a sequential, multi-step pipeline to scaffold all narrative structures:
+
+```mermaid
+flowchart TD
+    Start([User: Paste Concept & Summary]) --> Setup[1. Scaffold Project & Empty Chapters]
+    Setup --> BibleGen[2. Story Bible Pipeline]
+    
+    subgraph BibleGenPipeline ["Story Bible Ingestion"]
+        WorldBible[World Lore Extraction<br/>8 structured JSON sections]
+        CharNames[Lightweight Name Extraction]
+        CharProfiles[Parallel Character Profiles<br/>14 psychological fields]
+        
+        WorldBible --> CharNames
+        CharNames --> CharProfiles
+    end
+    
+    BibleGen --> WorldBible
+    CharProfiles --> PlotGen[3. Plot Structure Generation<br/>generatePlotStructure]
+    PlotGen --> OutlinesGen[4. Chapter Outline Blueprints<br/>generateChapterOutlines]
+    
+    OutlinesGen --> Complete([Scaffolded Novel Blueprint Ready<br/>Story Bible, Plot, and Detailed Chapter Outlines])
 ```
 
 ---

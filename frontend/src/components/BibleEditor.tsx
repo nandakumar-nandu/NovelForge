@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import {
   BookMarked, User, MapPin, Scroll, Sparkles, ChevronDown, ChevronRight,
   Save, Loader2, AlertCircle, CheckCircle, X,
@@ -18,6 +18,15 @@ interface CharacterEntry {
   keyRelationships: string;
   arcOverview: string;
   continuityNotes: string;
+  
+  // New fields from Commit 3
+  age?: string;
+  strengths?: string[];
+  flaws?: string[];
+  fears?: string[];
+  goals?: string[];
+  motivations?: string;
+  secrets?: string;
 }
 
 interface LocationEntry {
@@ -38,6 +47,15 @@ interface StoryBible {
   locations: LocationEntry[];
   lore: LoreEntry[];
   styleGuide: string;
+
+  // New fields from Commit 3
+  worldRules?: string;
+  history?: string;
+  timeline?: string;
+  magicTechRules?: string;
+  namingConventions?: string;
+  factions?: Array<{ name: string; description: string; goals: string; members: string }>;
+  terminology?: Record<string, string>;
 }
 
 interface Project {
@@ -96,7 +114,7 @@ function CollapsibleSection({
   );
 }
 
-/** Labelled editable textarea field */
+/** Labelled editable textarea field with secure hide/reveal logic */
 function EditableField({
   label, value, onChange, rows = 3, mono = false, secret = false
 }: {
@@ -108,7 +126,6 @@ function EditableField({
   secret?: boolean;
 }) {
   const [showSecret, setShowSecret] = useState(false);
-  const display = secret && !showSecret ? value.replace(/./g, '•') : value;
 
   return (
     <div className="space-y-1">
@@ -126,15 +143,18 @@ function EditableField({
         )}
       </div>
       <textarea
-        value={display}
-        onChange={e => onChange(e.target.value)}
+        value={secret && !showSecret ? '••••••••' : value}
+        onChange={e => {
+          if (secret && !showSecret) return;
+          onChange(e.target.value);
+        }}
+        readOnly={secret && !showSecret}
         rows={rows}
         className={`w-full bg-slate-950/80 border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-300 focus:outline-none focus:border-violet-600 transition resize-y leading-relaxed ${mono ? 'font-mono' : ''}`}
       />
     </div>
   );
 }
-
 
 // ─── Character Card ───────────────────────────────────────────────────────────
 
@@ -145,23 +165,45 @@ function CharacterCard({ char, index, onChange }: {
 }) {
   const set = (key: keyof CharacterEntry) => (v: string) => onChange({ ...char, [key]: v });
 
+  const setArray = (key: keyof CharacterEntry) => (v: string) => {
+    const arr = v.split(',').map(s => s.trim()).filter(Boolean);
+    onChange({ ...char, [key]: arr });
+  };
+
+  const getArrayVal = (key: keyof CharacterEntry) => {
+    const val = char[key];
+    if (Array.isArray(val)) return val.join(', ');
+    return '';
+  };
+
   return (
     <CollapsibleSection
       title={char.name || `Character ${index + 1}`}
       icon={<User className="w-4 h-4" />}
       defaultOpen={index === 0}
     >
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-3 gap-3">
         <EditableField label="Name (canonical)" value={char.name} onChange={set('name')} rows={1} />
         <EditableField label="Role" value={char.role} onChange={set('role')} rows={1} />
+        <EditableField label="Age" value={char.age || ''} onChange={set('age')} rows={1} />
       </div>
-      <EditableField label="Physical Description" value={char.appearance} onChange={set('appearance')} rows={3} />
-      <EditableField label="Personality" value={char.description} onChange={set('description')} rows={3} />
-      <EditableField label="Voice Patterns & Speech Quirks" value={char.personality} onChange={set('personality')} rows={2} />
-      <EditableField label="Backstory" value={char.backstory} onChange={set('backstory')} rows={4} />
-      <EditableField label="Character Arc" value={char.arcOverview} onChange={set('arcOverview')} rows={3} />
-      <EditableField label="Key Relationships (JSON)" value={char.keyRelationships} onChange={set('keyRelationships')} rows={3} mono />
-      <EditableField label="Continuity Notes (Goals, Fears)" value={char.continuityNotes} onChange={set('continuityNotes')} rows={2} />
+      <EditableField label="Physical Description" value={char.appearance || ''} onChange={set('appearance')} rows={3} />
+      <EditableField label="Personality" value={char.description || ''} onChange={set('description')} rows={3} />
+      <EditableField label="Voice Patterns & Speech Quirks" value={char.personality || ''} onChange={set('personality')} rows={2} />
+      <div className="grid grid-cols-2 gap-3">
+        <EditableField label="Strengths (comma-separated)" value={getArrayVal('strengths')} onChange={setArray('strengths')} rows={2} />
+        <EditableField label="Flaws (comma-separated)" value={getArrayVal('flaws')} onChange={setArray('flaws')} rows={2} />
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <EditableField label="Fears (comma-separated)" value={getArrayVal('fears')} onChange={setArray('fears')} rows={2} />
+        <EditableField label="Goals (comma-separated)" value={getArrayVal('goals')} onChange={setArray('goals')} rows={2} />
+      </div>
+      <EditableField label="Motivations" value={char.motivations || ''} onChange={set('motivations')} rows={3} />
+      <EditableField label="Secrets" value={char.secrets || ''} onChange={set('secrets')} rows={2} secret />
+      <EditableField label="Backstory" value={char.backstory || ''} onChange={set('backstory')} rows={4} />
+      <EditableField label="Character Arc" value={char.arcOverview || ''} onChange={set('arcOverview')} rows={3} />
+      <EditableField label="Key Relationships (JSON)" value={char.keyRelationships || ''} onChange={set('keyRelationships')} rows={3} mono />
+      <EditableField label="Continuity Notes" value={char.continuityNotes || ''} onChange={set('continuityNotes')} rows={2} />
     </CollapsibleSection>
   );
 }
@@ -173,10 +215,42 @@ export default function BibleEditor({ project, onClose, onSaved }: BibleEditorPr
   const [isSaving, setIsSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; msg: string } | null>(null);
 
+  // View Mode: 'form' (collapsible forms) or 'json' (collapsible JSON editors)
+  const [viewMode, setViewMode] = useState<'form' | 'json'>('form');
+
   // Local editable copy of the bible
   const [bible, setBible] = useState<StoryBible>(
     project.storyBible ?? { characters: [], locations: [], lore: [], styleGuide: '' }
   );
+
+  // States for JSON editing mode to handle raw textareas safely
+  const [storyBibleJson, setStoryBibleJson] = useState('');
+  const [characterBibleJson, setCharacterBibleJson] = useState('');
+  const [jsonErrors, setJsonErrors] = useState<{ story?: string; characters?: string }>({});
+
+  const syncJsonFromState = useCallback((currentBible: StoryBible) => {
+    // Exclude characters from the story bible JSON block to edit them separately
+    const { characters, ...restStoryBible } = currentBible;
+    setStoryBibleJson(JSON.stringify(restStoryBible, null, 2));
+    setCharacterBibleJson(JSON.stringify(characters, null, 2));
+    setJsonErrors({});
+  }, []);
+
+  // Sync when project storyBible changes
+  useEffect(() => {
+    if (project.storyBible) {
+      setBible(project.storyBible);
+      syncJsonFromState(project.storyBible);
+    }
+  }, [project.storyBible, syncJsonFromState]);
+
+  // Handle manual tab toggle
+  const handleModeToggle = (mode: 'form' | 'json') => {
+    if (mode === 'json') {
+      syncJsonFromState(bible);
+    }
+    setViewMode(mode);
+  };
 
   // ── Character helpers ─────────────────────────────────────────────────────
   const updateCharacter = useCallback((i: number, updated: CharacterEntry) => {
@@ -197,6 +271,39 @@ export default function BibleEditor({ project, onClose, onSaved }: BibleEditorPr
     }));
   }, []);
 
+  // ── JSON Edit Handlers ───────────────────────────────────────────────────
+  const handleStoryBibleJsonChange = (val: string) => {
+    setStoryBibleJson(val);
+    try {
+      const parsed = JSON.parse(val);
+      setJsonErrors(errs => ({ ...errs, story: undefined }));
+      setBible(b => ({
+        ...b,
+        ...parsed,
+        characters: b.characters, // Keep characters untouched in this block
+      }));
+    } catch (err: any) {
+      setJsonErrors(errs => ({ ...errs, story: err.message }));
+    }
+  };
+
+  const handleCharacterBibleJsonChange = (val: string) => {
+    setCharacterBibleJson(val);
+    try {
+      const parsed = JSON.parse(val);
+      if (!Array.isArray(parsed)) {
+        throw new Error('Characters payload must be a JSON array');
+      }
+      setJsonErrors(errs => ({ ...errs, characters: undefined }));
+      setBible(b => ({
+        ...b,
+        characters: parsed,
+      }));
+    } catch (err: any) {
+      setJsonErrors(errs => ({ ...errs, characters: err.message }));
+    }
+  };
+
   // ── Generate Bible ────────────────────────────────────────────────────────
   const handleGenerate = async () => {
     setIsGenerating(true);
@@ -205,7 +312,9 @@ export default function BibleEditor({ project, onClose, onSaved }: BibleEditorPr
       const res = await fetch(`/api/projects/${project.id}/generate-bible`, { method: 'POST' });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Generation failed');
+      
       setBible(data.project.storyBible);
+      syncJsonFromState(data.project.storyBible);
       setFeedback({ type: 'success', msg: data.message });
       onSaved(data.project);
     } catch (err: any) {
@@ -217,6 +326,10 @@ export default function BibleEditor({ project, onClose, onSaved }: BibleEditorPr
 
   // ── Save Edits ────────────────────────────────────────────────────────────
   const handleSave = async () => {
+    if (jsonErrors.story || jsonErrors.characters) {
+      setFeedback({ type: 'error', msg: 'Cannot save changes while JSON syntax is invalid' });
+      return;
+    }
     setIsSaving(true);
     setFeedback(null);
     try {
@@ -229,6 +342,7 @@ export default function BibleEditor({ project, onClose, onSaved }: BibleEditorPr
       if (!res.ok) throw new Error(data.error || 'Save failed');
       setFeedback({ type: 'success', msg: 'Story Bible saved to database' });
       onSaved(data.project);
+      syncJsonFromState(data.project.storyBible);
     } catch (err: any) {
       setFeedback({ type: 'error', msg: err.message });
     } finally {
@@ -237,6 +351,7 @@ export default function BibleEditor({ project, onClose, onSaved }: BibleEditorPr
   };
 
   const hasContent = bible.characters.length > 0 || bible.locations.length > 0 || bible.lore.length > 0;
+  const isJsonInvalid = !!jsonErrors.story || !!jsonErrors.characters;
 
   return (
     <div className="fixed inset-0 z-50 flex">
@@ -265,8 +380,8 @@ export default function BibleEditor({ project, onClose, onSaved }: BibleEditorPr
           </button>
         </div>
 
-        {/* ── Generate / Save Bar ── */}
-        <div className="px-6 py-3 border-b border-slate-800/60 bg-slate-950/40 shrink-0 relative z-10">
+        {/* ── Generate / Save / Toggle Bar ── */}
+        <div className="px-6 py-3 border-b border-slate-800/60 bg-slate-950/40 shrink-0 relative z-10 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <button
               id="btn-generate-bible"
@@ -284,7 +399,7 @@ export default function BibleEditor({ project, onClose, onSaved }: BibleEditorPr
               <button
                 id="btn-save-bible"
                 onClick={handleSave}
-                disabled={isSaving || isGenerating}
+                disabled={isSaving || isGenerating || isJsonInvalid}
                 className="flex items-center space-x-2 px-4 py-2 rounded-xl bg-slate-800 border border-slate-700 text-slate-300 font-semibold text-xs hover:bg-slate-700 transition disabled:opacity-50"
               >
                 {isSaving ? (
@@ -296,9 +411,30 @@ export default function BibleEditor({ project, onClose, onSaved }: BibleEditorPr
             )}
           </div>
 
-          {/* Feedback banner */}
-          {feedback && (
-            <div className={`mt-2 flex items-center space-x-2 text-xs px-3 py-2 rounded-lg ${
+          {hasContent && (
+            <div className="flex items-center space-x-1 bg-slate-900/60 border border-slate-800/80 p-0.5 rounded-lg">
+              <button
+                type="button"
+                onClick={() => handleModeToggle('form')}
+                className={`px-2.5 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider transition ${viewMode === 'form' ? 'bg-violet-600 text-white shadow-sm' : 'text-slate-400 hover:text-slate-200'}`}
+              >
+                Forms
+              </button>
+              <button
+                type="button"
+                onClick={() => handleModeToggle('json')}
+                className={`px-2.5 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider transition ${viewMode === 'json' ? 'bg-violet-600 text-white shadow-sm' : 'text-slate-400 hover:text-slate-200'}`}
+              >
+                JSON Editor
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Feedback banner */}
+        {feedback && (
+          <div className="px-6 py-2 bg-slate-950/40 border-b border-slate-800/60 relative z-10">
+            <div className={`flex items-center space-x-2 text-xs px-3 py-2 rounded-lg ${
               feedback.type === 'success'
                 ? 'bg-emerald-950/40 border border-emerald-800/30 text-emerald-400'
                 : 'bg-rose-950/30 border border-rose-800/30 text-rose-400'
@@ -306,8 +442,8 @@ export default function BibleEditor({ project, onClose, onSaved }: BibleEditorPr
               {feedback.type === 'success' ? <CheckCircle className="w-3.5 h-3.5 shrink-0" /> : <AlertCircle className="w-3.5 h-3.5 shrink-0" />}
               <span>{feedback.msg}</span>
             </div>
-          )}
-        </div>
+          </div>
+        )}
 
         {/* ── Body ── */}
         <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4 relative z-10">
@@ -346,11 +482,64 @@ export default function BibleEditor({ project, onClose, onSaved }: BibleEditorPr
             </div>
           )}
 
-          {/* ── Story Bible Sections ── */}
-          {hasContent && !isGenerating && (
+          {/* ── JSON Editor Mode ── */}
+          {hasContent && !isGenerating && viewMode === 'json' && (
+            <div className="space-y-4">
+              {/* Story Bible JSON Section */}
+              <CollapsibleSection title="Story Bible (World & Lore) JSON" icon={<Globe className="w-4 h-4" />} defaultOpen>
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] text-slate-500 uppercase font-bold tracking-wider">Raw JSON Data</span>
+                    {jsonErrors.story ? (
+                      <span className="px-2 py-0.5 rounded bg-rose-950/60 border border-rose-800/40 text-[10px] font-bold text-rose-400">
+                        Invalid: {jsonErrors.story}
+                      </span>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded bg-emerald-950/60 border border-emerald-800/40 text-[10px] font-bold text-emerald-400">
+                        Valid JSON
+                      </span>
+                    )}
+                  </div>
+                  <textarea
+                    value={storyBibleJson}
+                    onChange={e => handleStoryBibleJsonChange(e.target.value)}
+                    rows={15}
+                    className="w-full bg-slate-950/80 border border-slate-800 rounded-lg px-3 py-2 text-xs font-mono text-slate-300 focus:outline-none focus:border-violet-600 transition resize-y leading-relaxed"
+                  />
+                </div>
+              </CollapsibleSection>
+
+              {/* Character Bible JSON Section */}
+              <CollapsibleSection title="Character Bible JSON" icon={<Users className="w-4 h-4" />} defaultOpen>
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] text-slate-500 uppercase font-bold tracking-wider">Raw JSON Array</span>
+                    {jsonErrors.characters ? (
+                      <span className="px-2 py-0.5 rounded bg-rose-950/60 border border-rose-800/40 text-[10px] font-bold text-rose-400">
+                        Invalid: {jsonErrors.characters}
+                      </span>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded bg-emerald-950/60 border border-emerald-800/40 text-[10px] font-bold text-emerald-400">
+                        Valid JSON
+                      </span>
+                    )}
+                  </div>
+                  <textarea
+                    value={characterBibleJson}
+                    onChange={e => handleCharacterBibleJsonChange(e.target.value)}
+                    rows={15}
+                    className="w-full bg-slate-950/80 border border-slate-800 rounded-lg px-3 py-2 text-xs font-mono text-slate-300 focus:outline-none focus:border-violet-600 transition resize-y leading-relaxed"
+                  />
+                </div>
+              </CollapsibleSection>
+            </div>
+          )}
+
+          {/* ── Form Mode ── */}
+          {hasContent && !isGenerating && viewMode === 'form' && (
             <>
               {/* Style Guide / World Rules */}
-              {bible.styleGuide && (
+              {bible.styleGuide !== undefined && (
                 <CollapsibleSection title="World Rules & Style Guide" icon={<Globe className="w-4 h-4" />} defaultOpen>
                   <EditableField
                     label="Rules, Magic/Tech System, Naming Conventions"
@@ -362,7 +551,7 @@ export default function BibleEditor({ project, onClose, onSaved }: BibleEditorPr
               )}
 
               {/* Locations */}
-              {bible.locations.length > 0 && (
+              {bible.locations && bible.locations.length > 0 && (
                 <CollapsibleSection
                   title="Locations"
                   icon={<MapPin className="w-4 h-4" />}
@@ -373,7 +562,7 @@ export default function BibleEditor({ project, onClose, onSaved }: BibleEditorPr
                       <div key={loc.id} className="p-3 bg-slate-950/60 border border-slate-800/60 rounded-xl space-y-2">
                         <EditableField label="Name" value={loc.name} onChange={v => updateLocation(i, 'name', v)} rows={1} />
                         <EditableField label="Description & Atmosphere" value={loc.description} onChange={v => updateLocation(i, 'description', v)} rows={4} />
-                        <EditableField label="Lore Context" value={loc.loreContext} onChange={v => updateLocation(i, 'loreContext', v)} rows={2} />
+                        <EditableField label="Lore Context" value={loc.loreContext || ''} onChange={v => updateLocation(i, 'loreContext', v)} rows={2} />
                       </div>
                     ))}
                   </div>
@@ -381,7 +570,7 @@ export default function BibleEditor({ project, onClose, onSaved }: BibleEditorPr
               )}
 
               {/* Lore / Terminology */}
-              {bible.lore.length > 0 && (
+              {bible.lore && bible.lore.length > 0 && (
                 <CollapsibleSection
                   title="Lore & Terminology"
                   icon={<Scroll className="w-4 h-4" />}
@@ -399,7 +588,7 @@ export default function BibleEditor({ project, onClose, onSaved }: BibleEditorPr
               )}
 
               {/* Characters */}
-              {bible.characters.length > 0 && (
+              {bible.characters && bible.characters.length > 0 && (
                 <CollapsibleSection
                   title="Character Bible"
                   icon={<Users className="w-4 h-4" />}
@@ -431,7 +620,7 @@ export default function BibleEditor({ project, onClose, onSaved }: BibleEditorPr
             <button
               id="btn-save-bible-footer"
               onClick={handleSave}
-              disabled={isSaving || isGenerating}
+              disabled={isSaving || isGenerating || isJsonInvalid}
               className="flex items-center space-x-2 px-4 py-2 rounded-xl bg-violet-700 hover:bg-violet-600 text-white font-semibold text-xs transition disabled:opacity-50"
             >
               {isSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}

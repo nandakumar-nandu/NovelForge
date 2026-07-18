@@ -11,7 +11,14 @@ const CharacterBibleSchema = new Schema({
   personality: { type: String },
   keyRelationships: { type: String },
   arcOverview: { type: String },
-  continuityNotes: { type: String }
+  continuityNotes: { type: String },
+  age: { type: String },
+  strengths: [{ type: String }],
+  flaws: [{ type: String }],
+  fears: [{ type: String }],
+  goals: [{ type: String }],
+  motivations: { type: String },
+  secrets: { type: String }
 });
 
 const LocationBibleSchema = new Schema({
@@ -31,7 +38,19 @@ const StoryBibleSchema = new Schema({
   characters: [CharacterBibleSchema],
   locations: [LocationBibleSchema],
   lore: [LoreBibleSchema],
-  styleGuide: { type: String }
+  styleGuide: { type: String },
+  worldRules: { type: String },
+  history: { type: String },
+  timeline: { type: String },
+  magicTechRules: { type: String },
+  namingConventions: { type: String },
+  factions: [{
+    name: { type: String },
+    description: { type: String },
+    goals: { type: String },
+    members: { type: String }
+  }],
+  terminology: { type: Schema.Types.Mixed }
 });
 
 const ChapterOutlineSchema = new Schema({
@@ -45,7 +64,17 @@ const ChapterOutlineSchema = new Schema({
     locations: [{ type: String }],
     lore: [{ type: String }]
   },
-  status: { type: String, enum: ['pending', 'drafted', 'approved'], default: 'pending' }
+  status: { type: String, enum: ['pending', 'drafted', 'approved'], default: 'pending' },
+  
+  // New fields from Commit 4
+  location: { type: String },
+  purpose: { type: String },
+  conflict: { type: String },
+  characterDevelopment: { type: String },
+  informationRevealed: { type: String },
+  closingHook: { type: String },
+  targetWordCount: { type: Number },
+  continuityFactsNeeded: [{ type: String }]
 });
 
 const ChapterSchema = new Schema({
@@ -84,6 +113,18 @@ const GenerationJobSchema = new Schema({
   updatedAt: { type: String, default: () => new Date().toISOString() }
 });
 
+const PlotStructureSchema = new Schema({
+  openingHook: { type: String },
+  incitingIncident: { type: String },
+  mainConflict: { type: String },
+  turningPoints: [{ type: String }],
+  midpoint: { type: String },
+  majorReversal: { type: String },
+  lowestPoint: { type: String },
+  climax: { type: String },
+  resolution: { type: String }
+});
+
 const ProjectSchema = new Schema<IProject & Document>({
   id: { type: String, required: true, unique: true },
   title: { type: String, required: true },
@@ -95,6 +136,7 @@ const ProjectSchema = new Schema<IProject & Document>({
   chapterCount: { type: Number, required: true },
   stylePreferences: { type: String },
   storyBible: { type: StoryBibleSchema, default: () => ({ characters: [], locations: [], lore: [], styleGuide: '' }) },
+  plot: { type: PlotStructureSchema },
   chapters: [ChapterSchema],
   continuityLedger: { type: ContinuityLedgerSchema, default: () => ({ entries: [] }) },
   jobs: [GenerationJobSchema],

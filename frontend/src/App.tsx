@@ -7,6 +7,7 @@ import {
   RefreshCw, AlertCircle, Calendar, Hash
 } from 'lucide-react';
 import BibleEditor from './components/BibleEditor';
+import PlotOutlinePanel from './components/PlotOutlinePanel';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -139,6 +140,8 @@ export default function App() {
 
   // Bible editor — tracks which project's Bible is open in the slide-over
   const [bibleProject, setBibleProject] = useState<ProjectCard | null>(null);
+  // Outline panel — tracks which project's plot is open in the slide-over
+  const [outlineProject, setOutlineProject] = useState<any | null>(null);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [wizardStep, setWizardStep] = useState(0);
@@ -561,9 +564,13 @@ export default function App() {
                           <BookMarked className="w-3 h-3" /><span>Story Bible</span>
                         </button>
                         <span className="text-slate-700">·</span>
-                        <a href="#" className="text-xs text-violet-400 hover:text-violet-300 font-semibold transition flex items-center space-x-1">
-                          <span>Open Editor</span><ChevronRight className="w-3 h-3" />
-                        </a>
+                        <button
+                          id={`btn-view-outline-${project.id}`}
+                          onClick={() => setOutlineProject(project)}
+                          className="text-xs text-violet-400 hover:text-violet-300 font-semibold transition flex items-center space-x-1"
+                        >
+                          <BookOpen className="w-3 h-3" /><span>Plot &amp; Outline</span>
+                        </button>
                       </div>
                     </div>
                   </div>
@@ -821,6 +828,18 @@ export default function App() {
             // Update the project in the local list so the card reflects latest data
             setProjects(prev => prev.map(p => p.id === updated.id ? { ...p, ...updated } : p));
             setBibleProject(prev => prev ? { ...prev, ...updated } : null);
+          }}
+        />
+      )}
+
+      {/* ── PLOT & OUTLINE SLIDE-OVER ── */}
+      {outlineProject && (
+        <PlotOutlinePanel
+          project={outlineProject}
+          onClose={() => setOutlineProject(null)}
+          onSaved={(updated: any) => {
+            setProjects((prev: any[]) => prev.map(p => p.id === updated.id ? { ...p, ...updated } : p));
+            setOutlineProject((prev: any) => prev ? { ...prev, ...updated } : null);
           }}
         />
       )}

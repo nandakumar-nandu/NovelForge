@@ -180,3 +180,44 @@ The `secrets` field has a reveal/hide toggle (👁 icon) in the editor. It is st
 
 > [!NOTE]
 > After generation, review the `voicePatterns` field for each character carefully. This field has the highest impact on dialogue quality and is worth refining manually before beginning chapter generation.
+
+---
+
+## Plot Structure & Chapter Outlines
+
+### The Scaffolding Pipeline
+
+Once the Story Bible has been synthesized, you can proceed to the second step of pre-generation by clicking **"Plot & Outline"** on the project card. Clicking **"Generate Plot & Chapter Outlines"** triggers a two-phase structuring pipeline:
+
+#### Phase 1 — Master Plot Arc Synthesis
+Using OpenAI, NovelForge crafts a cohesive overarching plot using traditional structural beats:
+- **Opening Hook**: Establishing starting status quo and protagonist state.
+- **Inciting Incident**: The catalyst that launches the plot engine.
+- **Main Conflict**: The core struggle that drives tension throughout.
+- **Turning Points**: 3–5 structural pivot milestones.
+- **Midpoint**: The shift from reaction to action.
+- **Major Reversal**: The antagonist wins a key victory.
+- **Lowest Point**: The "all is lost" defeat preceding the climax.
+- **Climax**: The final confrontation that resolves the main conflict.
+- **Resolution**: Winding down and locking in the new status quo.
+
+#### Phase 2 — Chapter-by-Chapter Outlines (Blueprints)
+Using the generated plot arc and your world context, the model creates exactly $N$ (configured chapter count) detailed blueprints:
+- **Title & Order**: A custom thematic title for each chapter.
+- **POV & Location**: Selects setting and point-of-view from your Story Bible.
+- **Narrative Purpose**: Explains the core purpose of this chapter.
+- **Scene Action Beats**: An array of specific scene goals and beats.
+- **Conflict**: The local tension/forces of opposition inside this chapter.
+- **Character Development**: Relational/emotional progress.
+- **Information Revealed**: Clues or lore exposition presented to readers.
+- **Closing Hook**: Page-turning endings.
+- **Continuity Facts Needed**: Specific logical requirements that must be checked prior to writing (e.g. "Jack must still have the dagger").
+
+---
+
+### Programmatic Pacing & Word Count Distribution
+
+Rather than allocating an equal target word count to all chapters, NovelForge distributes the target word count programmatically to match professional story pacing density:
+- **Hook & Resolution (baseline * 0.80 - 0.85)**: Fast-paced openings and resolutions are written with fewer words to keep the scene punchy.
+- **Complications & Rising Action (baseline * 1.0 - 1.10)**: Expands descriptions, subplots, and character dynamics.
+- **Midpoint & Climax (baseline * 1.15 - 1.25)**: Major action sequences, viewpoints, and high-intensity structural turning points are allocated significantly higher word counts to provide space for epic, high-stakes scene staging.

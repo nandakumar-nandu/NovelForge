@@ -2,6 +2,19 @@
 
 All notable changes to the NovelForge project will be documented in this file.
 
+## [0.4.0] - 2026-07-18 09:32:00+05:30
+
+### Added
+- `/backend/src/services/plotService.ts` — Core plot structuring service providing:
+  - `generatePlotStructure(project, storyBible, charBible)`: generates openingHook, incitingIncident, mainConflict, turningPoints[], midpoint, majorReversal, lowestPoint, climax, and resolution using OpenAI.
+  - `generateChapterOutlines(project, plot)`: generates detailed scene outlines for every chapter with word count distribution dynamically fitted to narrative pacing.
+- `POST /api/projects/:id/generate-plot` — API endpoint that calls plotService and updates project details and chapters in MongoDB.
+- `PlotOutlinePanel.tsx` — Full slide-over panel displaying overall master plot structure and collapsible chapter lists with detailed outlines (POV, location, events, conflict, character development, continuity requirements, target word counts).
+- "Plot & Outline" dashboard project buttons (`id="btn-view-outline-{id}"`) to open the plot slide-over.
+- Tech stack badges in `README.md` containing version numbers.
+- Mermaid flowchart in `README.md` for pre-generation pipeline.
+- Detailed user guides for plot outlines in `WALKTHROUGH.md`.
+
 ## [0.3.0] - 2026-07-16 11:28:00+05:30
 
 ### Added
