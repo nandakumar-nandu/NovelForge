@@ -82,6 +82,20 @@ flowchart TD
 
 ---
 
+## Per-Chapter Processing Loop
+
+The detailed step-by-step loop for writing a single chapter ensures continuity and high-quality prose:
+
+```mermaid
+flowchart LR
+    A[Generate Chapter] --> B[Review & Check Continuity]
+    B --> C[Revise Prose]
+    C --> D[Save Chapter]
+    D --> E[Update Ledger]
+```
+
+---
+
 ## Pre-Generation Pipeline Flowchart
 
 Before the background writing workers start drafting prose, NovelForge executes a sequential, multi-step pipeline to scaffold all narrative structures:

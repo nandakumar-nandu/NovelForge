@@ -2,6 +2,14 @@
 
 All notable changes to the NovelForge project will be documented in this file.
 
+## [0.6.0] - 2026-07-18 10:55:49+05:30
+
+### Added
+- `/backend/src/services/continuityService.ts` — `updateLedger(chapter, currentLedger)`: After each chapter, calls OpenAI to extract updates: character locations, emotional states, injuries, secrets revealed, promises made, active subplots, timeline progression.
+- `/backend/src/services/reviewService.ts` — `reviewChapter(chapter, storyBible, ledger)`: Auto-reviews checking for: contradictions, POV errors, timeline errors, character inconsistencies, repetition, weak transitions. Revises and returns a corrected version if issues are found.
+- Updated `README.md` with Mermaid diagram for the per-chapter processing loop.
+- Updated `WALKTHROUGH.md` with "Continuity System" section.
+
 ## [0.5.0] - 2026-07-18 10:37:00+05:30
 
 ### Added

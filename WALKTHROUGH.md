@@ -272,3 +272,28 @@ Accessible via **"Write Novel"** on each project card. The slide-over panel prov
 
 Jobs pushed to the queue also appear in the **Generation Queue** widget in the right sidebar of the dashboard.
 
+---
+
+## Continuity System
+
+### Continuity Ledger & Auto Chapter Review Pass
+To prevent the novel from drifting off-course or hallucinating details, NovelForge employs a dedicated Continuity System running immediately after a chapter draft is generated.
+
+1. **Auto Chapter Review Pass**: 
+   The generated draft is sent to a rigorous "Critic Agent." This agent is provided with the current Story Bible, the active Continuity Ledger, and the generated prose. It strictly checks for:
+   - Contradictions with established world rules.
+   - POV (head-hopping) and timeline errors.
+   - Character inconsistencies (e.g., behaving contrary to their profile).
+   - Repetitive prose or weak transitions.
+   If issues are identified, the Critic seamlessly revises the problematic sections and returns a corrected chapter draft.
+
+2. **Continuity Ledger Update**: 
+   After the chapter is reviewed and finalized, a "Continuity Observer" extracts new permanent narrative facts. It looks specifically for changes in:
+   - Character locations
+   - Emotional states
+   - Injuries
+   - Secrets revealed
+   - Promises made
+   - Active subplots
+   - Timeline progression
+   These newly extracted facts are added to the Continuity Ledger, ensuring that all future chapters generated will inherit this updated state and remain perfectly consistent.
