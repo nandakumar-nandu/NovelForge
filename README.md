@@ -365,3 +365,48 @@ NovelForge provides tools to estimate and control your OpenAI API costs:
 - **Cost Estimation**: When creating a project, the dashboard calculates an estimated cost range based on your Target Word Count. It assumes approximately 1.5 tokens per word and accounts for multiple generation/review passes per chapter.
 - **Spending Limits**: Users can set a "Max Spend Limit" in their Account Settings. 
 - **Real-time Monitoring**: The background worker tracks token usage directly from the OpenAI API responses. Before generating each chapter, it checks if the cumulative cost of the project exceeds the user's spending limit. If the limit is reached, generation is paused automatically.
+
+
+## Technical Q&A
+
+This section directly answers the technical architecture and implementation questions for NovelForge:
+
+**1. How do you preserve continuity over a 100,000-word novel so the AI doesn’t forget what happened in chapter 1?**
+We use a **Continuity Ledger** system. After every chapter is generated, a background worker runs a secondary extraction pass using OpenAI to pull factual updates (character locations, injuries, emotional states, revealed secrets, timeline progression). These facts are appended to the ledger, which is then fed into the prompt for the next chapter.
+
+**2. What happens if the user closes their browser halfway through generating chapter 5?**
+Generation is entirely decoupled from the frontend. When you start generating a novel, the backend enqueues a job into **BullMQ**, which is persisted in **Redis**. The `novelWorker` processes this queue sequentially in the background. If the browser closes, the generation continues flawlessly. You can reconnect anytime, and Socket.io will re-sync the live progress.
+
+**3. Where is the actual text of the book saved?**
+Every chapter's content is stored in **MongoDB** as a `Chapter` document, nested or referenced within a `Project` document. It is saved incrementally the moment it is generated, meaning no data is lost between chapters.
+
+**4. How do you handle errors like OpenAI timing out or rejecting a prompt?**
+Our BullMQ worker employs **exponential backoff retries**. If the OpenAI API times out, returns a 5xx error, or fails a generation, the worker automatically re-queues the job with an increasing delay, logging the error but preventing the generation pipeline from permanently crashing.
+
+**5. How does the user input their API key, and how is it kept secure?**
+Users provide their OpenAI API key in the frontend **Account Settings Modal**. The key is transmitted over HTTPS via a JWT-authenticated API and stored securely in the MongoDB `User` document. The frontend never stores the key locally, and the backend injects it dynamically into the OpenAI client per user request.
+
+**6. What if the AI generates a chapter that contradicts the story bible?**
+NovelForge includes an **Auto-Review Pass**. After a chapter is drafted, it is passed to a critic prompt alongside the Story Bible and Continuity Ledger. The critic checks for POV errors, contradictions, and timeline issues. If flaws are found, a revision prompt automatically rewrites the chapter to correct them.
+
+**7. How do you estimate costs before generating the novel?**
+The frontend calculates an estimated token count based on the user's **Target Word Count**. Since we use approximately 1.5 tokens per word and run multiple passes (generation + review + extraction) per chapter, we project an estimated financial cost using the `gpt-4o-mini` pricing tiers.
+
+**8. Can a user pause generation if they want to read what’s written so far?**
+Yes. The **Real-Time Dashboard** exposes Pause/Resume controls hooked into BullMQ's `pause()` and `resume()` queue features. 
+
+**9. Can they regenerate a single chapter without restarting the whole book?**
+Yes. The Chapter Editor allows manual regeneration of any individual chapter. The backend re-runs the prompt using the *exact same* snapshot of the Story Bible and Continuity Ledger that existed at that point in the timeline, ensuring the regenerated chapter remains seamlessly integrated.
+
+**10. How do users export the finished product?**
+Users can export their novel to **DOCX or TXT** via the `GET /api/projects/:id/export` endpoint, which uses the `docx` npm library to compile a cleanly formatted manuscript with title pages, table of contents, and page breaks.
+
+**11. How do you prevent users from racking up a $500 API bill by mistake?**
+NovelForge employs **Max Spend Limits**. Users configure a limit in their settings. After every chapter, the worker checks the total token usage against the configured limit. If the cost exceeds the threshold, the generation automatically pauses.
+
+**12. What technologies are you using to make this fast and responsive?**
+- **Frontend**: React + Vite + Tailwind CSS for a premium, fast UI.
+- **Real-Time**: Socket.io pushes events from backend workers to the UI instantly.
+- **Backend**: Express + Node.js.
+- **Queue**: BullMQ + Redis for resilient background processing.
+- **Database**: MongoDB for document storage.
