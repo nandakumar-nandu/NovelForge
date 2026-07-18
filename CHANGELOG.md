@@ -2,6 +2,18 @@
 
 All notable changes to the NovelForge project will be documented in this file.
 
+## [0.5.0] - 2026-07-18 10:37:00+05:30
+
+### Added
+- `backend/src/queues/novelQueue.ts` — BullMQ queue connected to Redis with exponential back-off retry.
+- `backend/src/workers/novelWorker.ts` — Persistent background worker that sequentially writes each chapter via OpenAI, saves prose to MongoDB immediately after generation, extracts new narrative facts to the ContinuityLedger, and emits Socket.io progress events.
+- `POST /api/projects/:id/generate-novel` — REST endpoint that enqueues the generation job and immediately returns HTTP 202 (job persists even if browser is closed).
+- Socket.io integration: `socket.io` on backend, `socket.io-client` on frontend, with `QueueEvents` bridging BullMQ → Socket.io.
+- `GenerationPanel.tsx` — Live progress slide-over with real-time Socket.io logs, chapter completion grid, and job status badges.
+- `"Write Novel"` project card button (`id="btn-write-novel-card-{id}"`) to open the generation panel.
+- Replaced simulated job state in `App.tsx` with live Socket.io-driven `jobs` state.
+- Vite proxy config updated to pass WebSocket `/socket.io` traffic to the backend.
+
 ## [0.4.0] - 2026-07-18 09:32:00+05:30
 
 ### Added

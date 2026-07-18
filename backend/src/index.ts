@@ -12,12 +12,52 @@ import {
   generatePlotStructure,
   generateChapterOutlines,
 } from './services/plotService';
-
+import { createServer } from 'http';
+import { Server } from 'socket.io';
+import { QueueEvents } from 'bullmq';
+import { novelQueue } from './queues/novelQueue';
+import './workers/novelWorker'; // starts worker process
 
 dotenv.config();
 
 const app = express();
 const PORT = process.env.PORT || 5000;
+
+const httpServer = createServer(app);
+const io = new Server(httpServer, {
+  cors: {
+    origin: '*',
+    methods: ['GET', 'POST', 'PATCH'],
+  }
+});
+
+// Broadcast BullMQ progress to Socket.io clients
+// Use a plain object connection config to avoid ioredis version mismatches.
+const queueEvents = new QueueEvents('novel-generation', {
+  connection: { host: 'localhost', port: 6379 }
+});
+
+queueEvents.on('progress', ({ jobId, data }) => {
+  console.log(`[QueueEvents] Job ${jobId} progress: ${data}%`);
+  io.emit('job-progress', { jobId, progress: data });
+});
+
+queueEvents.on('completed', ({ jobId }) => {
+  console.log(`[QueueEvents] Job ${jobId} completed successfully`);
+  io.emit('job-completed', { jobId });
+});
+
+queueEvents.on('failed', ({ jobId, failedReason }) => {
+  console.error(`[QueueEvents] Job ${jobId} failed: ${failedReason}`);
+  io.emit('job-failed', { jobId, error: failedReason });
+});
+
+io.on('connection', (socket) => {
+  console.log(`[Socket.io] Client connected: ${socket.id}`);
+  socket.on('disconnect', () => {
+    console.log(`[Socket.io] Client disconnected: ${socket.id}`);
+  });
+});
 
 app.use(cors());
 app.use(express.json());
@@ -359,6 +399,42 @@ app.patch('/projects/:id/bible', async (req, res) => {
   }
 });
 
+// POST /projects/:id/generate-novel
+// Enqueues the background job for chapter-by-chapter generation
+app.post('/projects/:id/generate-novel', async (req, res) => {
+  try {
+    const project = await ProjectModel.findOne({ id: req.params.id });
+    if (!project) return res.status(404).json({ error: 'Project not found' });
+
+    if (!project.plot) {
+      return res.status(400).json({ error: 'Generate a plot structure first before writing the novel' });
+    }
+
+    console.log(`[Queue] Adding novel job to queue for project: ${project.title}`);
+
+    // Queue the novel writing background job
+    const job = await novelQueue.add(
+      `novel-job-${project.id}`,
+      { projectId: project.id },
+      { jobId: project.id } // Set jobId to project.id to prevent duplicate jobs
+    );
+
+    project.status = 'writing';
+    project.updatedAt = new Date().toISOString();
+    await project.save();
+
+    res.status(202).json({
+      success: true,
+      message: 'Novel generation job successfully queued',
+      jobId: job.id,
+      project,
+    });
+  } catch (error: any) {
+    console.error('[Queue] Error queuing job:', error.message);
+    res.status(500).json({ error: error.message });
+  }
+});
+
 async function startServer() {
   console.log('Connecting to databases in background...');
   connectMongoDB().catch((err) => {
@@ -366,7 +442,7 @@ async function startServer() {
   });
   connectRedis();
 
-  app.listen(PORT, () => {
+  httpServer.listen(PORT, () => {
     console.log(`[NovelForge Server] Listening on port ${PORT}`);
     console.log(`Health check available at http://localhost:${PORT}/health`);
   });

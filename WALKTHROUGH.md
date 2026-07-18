@@ -221,3 +221,54 @@ Rather than allocating an equal target word count to all chapters, NovelForge di
 - **Hook & Resolution (baseline * 0.80 - 0.85)**: Fast-paced openings and resolutions are written with fewer words to keep the scene punchy.
 - **Complications & Rising Action (baseline * 1.0 - 1.10)**: Expands descriptions, subplots, and character dynamics.
 - **Midpoint & Climax (baseline * 1.15 - 1.25)**: Major action sequences, viewpoints, and high-intensity structural turning points are allocated significantly higher word counts to provide space for epic, high-stakes scene staging.
+
+---
+
+## Novel Generation (Commit 5)
+
+### Architecture: Browser-Independent Background Worker
+
+Once all scaffolding is complete (Story Bible → Plot → Chapter Outlines), clicking **"Write Novel"** on a project card issues a `POST /api/projects/:id/generate-novel` request. The server immediately returns **HTTP 202 Accepted** and enqueues a job in Redis via **BullMQ**. The chapter writing logic runs entirely inside a persistent Node.js worker process — **completely decoupled from the browser connection**.
+
+> [!IMPORTANT]
+> Closing the browser, navigating away, or losing network does **not** cancel the generation job. The Node.js worker continues writing until all chapters are complete. On restart, BullMQ recovers pending jobs from Redis automatically.
+
+---
+
+### Worker Execution Loop (Per Chapter)
+
+The worker processes each chapter strictly sequentially — not in parallel — to guarantee that later chapters can reference the outcomes of earlier ones:
+
+#### Step 1 — Context Assembly
+The worker builds a focused context payload before sending anything to OpenAI:
+- **Chapter outline blueprint**: title, purpose, scene beats, POV, conflict, closing hook.
+- **Filtered Story Bible**: only the characters and locations mentioned in the chapter outline are hydrated — preventing unnecessary context window usage.
+- **Previous chapter summary**: the `synopsis` and the last ~800 characters of the previously generated prose, bridging narrative flow between chapters.
+- **Continuity Ledger facts**: all currently `active` facts extracted from prior chapters — ensuring the model never contradicts established plot events.
+
+#### Step 2 — Prose Generation
+OpenAI is called with a structured two-message prompt (system + user) at `temperature: 0.7`. The model returns raw prose of approximately `targetWordCount` words for that chapter. A 3-minute timeout guards against API stalls.
+
+#### Step 3 — Immediate MongoDB Save
+The generated prose is saved to the chapter document **immediately** after generation, before the next chapter begins. This prevents data loss — if the server crashes mid-run, all chapters up to that point are preserved.
+
+#### Step 4 — Continuity Extraction
+A second, zero-temperature OpenAI call reads the last ~1500 characters of the freshly generated prose and extracts any new permanent narrative facts (deaths, injuries, item transfers, reveals) as structured JSON. These are appended to the `ContinuityLedger.entries` array with `status: 'active'`, making them automatically available in Step 1 of the next chapter.
+
+#### Step 5 — Socket.io Progress Broadcast
+`job.updateProgress(percent)` is called at the start of each chapter, triggering a BullMQ `QueueEvents` progress event that the Express server rebroadcasts to all connected Socket.io clients with `io.emit('job-progress', { jobId, progress })`. The frontend **GenerationPanel** listens in real-time.
+
+---
+
+### Frontend: GenerationPanel
+
+Accessible via **"Write Novel"** on each project card. The slide-over panel provides:
+- **Architecture explainer widget** documenting the BullMQ background design.
+- **Start/Continue Generation button** (`id="btn-write-novel-{id}"`) — locked if no plot structure exists.
+- **Live job progress bar** with animated gradient updated on each `job-progress` Socket.io event.
+- **Chapter completion grid** — a visual matrix of coloured squares (grey = pending, violet-pulse = generating, emerald = done).
+- **Worker log viewer** — scrollable timestamped log of events including queuing confirmation, progress updates, and final completion.
+- **Job status badge** — Queued → Generating → Completed/Failed states.
+
+Jobs pushed to the queue also appear in the **Generation Queue** widget in the right sidebar of the dashboard.
+

@@ -91,7 +91,7 @@ flowchart TD
     Start([User: Paste Concept & Summary]) --> Setup[1. Scaffold Project & Empty Chapters]
     Setup --> BibleGen[2. Story Bible Pipeline]
     
-    subgraph BibleGenPipeline ["Story Bible Ingestion"]
+    subgraph BibleGenPipeline ["Story Bible Ingestion (Commit 3)"]
         WorldBible[World Lore Extraction<br/>8 structured JSON sections]
         CharNames[Lightweight Name Extraction]
         CharProfiles[Parallel Character Profiles<br/>14 psychological fields]
@@ -102,9 +102,25 @@ flowchart TD
     
     BibleGen --> WorldBible
     CharProfiles --> PlotGen[3. Plot Structure Generation<br/>generatePlotStructure]
-    PlotGen --> OutlinesGen[4. Chapter Outline Blueprints<br/>generateChapterOutlines]
-    
-    OutlinesGen --> Complete([Scaffolded Novel Blueprint Ready<br/>Story Bible, Plot, and Detailed Chapter Outlines])
+    PlotGen --> OutlinesGen["4. Chapter Outline Blueprints<br/>generateChapterOutlines<br/>(Paced word-count distribution)"]
+
+    OutlinesGen --> QueueJob[5. Enqueue BullMQ Job<br/>POST /generate-novel → HTTP 202]
+
+    subgraph WorkerProcess ["BullMQ Worker (Commit 5) — runs in Node.js, browser-independent"]
+        direction TB
+        W1["For each chapter sequentially:"]
+        W2["Build context:<br/>Outline + Bible + Continuity Ledger<br/>+ Previous chapter summary"]
+        W3["OpenAI: Generate chapter prose"]
+        W4["Save prose to MongoDB IMMEDIATELY"]
+        W5["ContinuityLedger: Extract new facts"]
+        W6["Socket.io: Emit progress event"]
+
+        W1 --> W2 --> W3 --> W4 --> W5 --> W6 --> W1
+    end
+
+    QueueJob --> W1
+    W6 --> FE["Frontend: GenerationPanel<br/>receives live progress via Socket.io"]
+    W4 --> Complete([Novel Complete<br/>All chapters persisted in MongoDB])
 ```
 
 ---

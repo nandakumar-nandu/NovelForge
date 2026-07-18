@@ -16,7 +16,8 @@
     "ioredis": "^5.4.1",
     "mongoose": "^8.3.1",
     "openai": "^4.104.0",
-    "shared": "*"
+    "shared": "*",
+    "socket.io": "^4.8.3"
   },
   "devDependencies": {
     "@types/cors": "^2.8.17",

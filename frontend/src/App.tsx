@@ -8,6 +8,8 @@ import {
 } from 'lucide-react';
 import BibleEditor from './components/BibleEditor';
 import PlotOutlinePanel from './components/PlotOutlinePanel';
+import GenerationPanel from './components/GenerationPanel';
+import { io } from 'socket.io-client';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -142,6 +144,8 @@ export default function App() {
   const [bibleProject, setBibleProject] = useState<ProjectCard | null>(null);
   // Outline panel — tracks which project's plot is open in the slide-over
   const [outlineProject, setOutlineProject] = useState<any | null>(null);
+  // Generation panel — tracks which project's novel generation panel is open
+  const [generationProject, setGenerationProject] = useState<any | null>(null);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [wizardStep, setWizardStep] = useState(0);
@@ -168,11 +172,10 @@ export default function App() {
     redis: boolean;
   }>({ backend: 'checking', mongodb: false, redis: false });
 
-  // Simulated queue jobs
-  const [jobs, setJobs] = useState([
-    { id: 'job-109', project: 'The Quantum Paradox', chapter: 'Chapter 9: The Grid Collapse', progress: 42, status: 'generating' },
-    { id: 'job-110', project: 'Whispers of the Ancestors', chapter: 'Chapter 4: Bleeding Bark', progress: 0, status: 'queued' },
-  ]);
+  // Live BullMQ job state driven by Socket.io
+  const [jobs, setJobs] = useState<Array<{
+    id: string; project: string; chapter: string; progress: number; status: string;
+  }>>([]);
 
   // ── Data Fetching ─────────────────────────────────────────────────────────────
   const fetchProjects = useCallback(async () => {
@@ -216,22 +219,31 @@ export default function App() {
     return () => clearInterval(interval);
   }, []);
 
-  // Job simulator
+  // ── Socket.io: live job progress from BullMQ ──────────────────────────────────
   useEffect(() => {
-    const interval = setInterval(() => {
-      setJobs(prev =>
-        prev.map(job => {
-          if (job.status === 'generating') {
-            const next = job.progress + Math.floor(Math.random() * 8) + 1;
-            return next >= 100 ? { ...job, progress: 100, status: 'completed' } : { ...job, progress: next };
-          }
-          if (job.status === 'queued' && Math.random() > 0.7) return { ...job, status: 'generating', progress: 5 };
-          return job;
-        })
-      );
-    }, 2500);
-    return () => clearInterval(interval);
-  }, []);
+    const socket = io('/', { transports: ['websocket'] });
+
+    socket.on('job-progress', ({ jobId, progress }: { jobId: string; progress: number }) => {
+      const proj = projects.find(p => p.id === jobId);
+      setJobs(prev => {
+        const existing = prev.find(j => j.id === jobId);
+        if (existing) return prev.map(j => j.id === jobId ? { ...j, progress, status: 'generating' } : j);
+        return [...prev, { id: jobId, project: proj?.title || jobId, chapter: `Writing chapters…`, progress, status: 'generating' }];
+      });
+    });
+
+    socket.on('job-completed', ({ jobId }: { jobId: string }) => {
+      setJobs(prev => prev.map(j => j.id === jobId ? { ...j, progress: 100, status: 'completed' } : j));
+      // Refresh projects list so completed chapters appear
+      fetchProjects();
+    });
+
+    socket.on('job-failed', ({ jobId, error: _error }: { jobId: string; error: string }) => {
+      setJobs(prev => prev.map(j => j.id === jobId ? { ...j, status: 'failed' } : j));
+    });
+
+    return () => { socket.disconnect(); };
+  }, [projects, fetchProjects]);
 
   // ── Wizard helpers ────────────────────────────────────────────────────────────
   const openWizard = () => { setWizardStep(0); setIsModalOpen(true); };
@@ -571,6 +583,14 @@ export default function App() {
                         >
                           <BookOpen className="w-3 h-3" /><span>Plot &amp; Outline</span>
                         </button>
+                        <span className="text-slate-700">·</span>
+                        <button
+                          id={`btn-write-novel-card-${project.id}`}
+                          onClick={() => setGenerationProject(project)}
+                          className="text-xs text-emerald-400 hover:text-emerald-300 font-semibold transition flex items-center space-x-1"
+                        >
+                          <Sparkles className="w-3 h-3" /><span>Write Novel</span>
+                        </button>
                       </div>
                     </div>
                   </div>
@@ -840,6 +860,17 @@ export default function App() {
           onSaved={(updated: any) => {
             setProjects((prev: any[]) => prev.map(p => p.id === updated.id ? { ...p, ...updated } : p));
             setOutlineProject((prev: any) => prev ? { ...prev, ...updated } : null);
+          }}
+        />
+      )}
+
+      {/* ── GENERATION PANEL SLIDE-OVER ── */}
+      {generationProject && (
+        <GenerationPanel
+          project={generationProject}
+          onClose={() => setGenerationProject(null)}
+          onJobStarted={(projectId) => {
+            setProjects(prev => prev.map(p => p.id === projectId ? { ...p, status: 'writing' } : p));
           }}
         />
       )}
