@@ -323,3 +323,27 @@ Once all chapters have been successfully generated and reviewed, you can downloa
   - Chapter headings with automatic page breaks
   - Clean paragraph formatting ready for publishing or manual editing.
 - **TXT Export**: If you prefer raw text, a plain text version can also be downloaded.
+
+---
+
+## Editing Chapters
+
+You don't have to rely entirely on the AI; NovelForge provides a built-in **Manuscript Editor**.
+Click **"Open Editor"** on any project to access it.
+
+- **Chapter Navigation**: A sidebar lets you read all chapters in sequence.
+- **Rich Text Editing**: Manually edit the prose in a clean, distraction-free text area.
+- **Version History**: The moment you save a manual edit, NovelForge preserves the *original AI-generated version*. You can toggle between your edited version and the original version using the "View Original" button.
+
+---
+
+## Chapter Regeneration
+
+If a chapter goes completely off the rails, you can regenerate it *without restarting the whole novel*.
+
+In the Manuscript Editor, select the problematic chapter and click **"Regenerate Chapter"**.
+
+**How this maintains consistency**:
+- The worker is queued for *only* that specific chapter.
+- It is provided with the **exact same Story Bible** and the **Continuity Ledger state** as it existed just prior to this chapter. 
+- Because it relies on the immutable Continuity Ledger from previous chapters rather than generating the whole book from scratch, the new chapter slots perfectly into the surrounding narrative without breaking the established world state or timeline.

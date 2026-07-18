@@ -26,8 +26,8 @@ const connection = { host: 'localhost', port: 6379 };
 export const novelWorker = new Worker(
   'novel-generation',
   async (job) => {
-    const { projectId } = job.data;
-    console.log(`[NovelWorker] Starting manuscript generation for project: ${projectId}`);
+    const { projectId, chapterId } = job.data;
+    console.log(`[NovelWorker] Starting manuscript generation for project: ${projectId}${chapterId ? ` (Chapter Regeneration: ${chapterId})` : ''}`);
 
     const client = getClient();
 
@@ -44,6 +44,15 @@ export const novelWorker = new Worker(
     for (let i = 0; i < totalChapters; i++) {
       const chapter = project.chapters[i];
 
+      // If chapterId is provided, we are in "Regenerate This Chapter" mode.
+      // We skip all other chapters.
+      // Regeneration maintains consistency because we still pass the same Story Bible
+      // and the existing Continuity Ledger up to this point, ensuring it slots perfectly
+      // into the surrounding narrative without breaking the world state.
+      if (chapterId && chapter.id !== chapterId) {
+        continue;
+      }
+
       // Update progress. This invokes BullMQ's progress system which emits
       // a Redis Pub/Sub event, eventually picked up by our Server QueueEvents
       // to broadcast real-time state to the client via Socket.io.
@@ -51,7 +60,7 @@ export const novelWorker = new Worker(
       await job.updateProgress(progressPercent);
       console.log(`[NovelWorker] Project ${projectId}: Processing Chapter ${chapter.number}/${totalChapters} (${progressPercent}%)`);
 
-      if (chapter.status === 'completed') {
+      if (!chapterId && chapter.status === 'completed') {
         console.log(`[NovelWorker] Chapter ${chapter.number} is already completed. Skipping.`);
         continue;
       }
@@ -166,6 +175,12 @@ Do not write introduction, epilogue notes, or markdown headers. Start directly w
       // data loss if subsequent chapters fail or the server crashes.
       // ────────────────────────────────────────────────────────────────────────
       chapter.content = prose;
+      if (!chapter.originalContent) {
+        chapter.originalContent = prose;
+      } else if (chapterId) {
+        // If regenerating, overwrite originalContent with the new generation
+        chapter.originalContent = prose;
+      }
       chapter.wordCount = prose.split(/\s+/).filter(Boolean).length;
       chapter.status = 'completed';
       chapter.outline.status = 'approved';
@@ -201,6 +216,13 @@ Do not write introduction, epilogue notes, or markdown headers. Start directly w
         const obsRaw = observationResponse.choices[0]?.message?.content || '{"facts":[]}';
         const obsParsed = JSON.parse(obsRaw);
         if (Array.isArray(obsParsed.facts)) {
+          // If regenerating, clear out any previous facts recorded for this chapter
+          if (chapterId) {
+            project.continuityLedger.entries = project.continuityLedger.entries.filter(
+              (entry: any) => entry.chapterNumber !== chapter.number
+            );
+          }
+          
           obsParsed.facts.forEach((fact: string) => {
             project.continuityLedger.entries.push({
               id: `fact-${Date.now()}-${Math.floor(Math.random() * 1000)}`,

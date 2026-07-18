@@ -480,6 +480,70 @@ app.post('/projects/:id/generate-novel', async (req, res) => {
   }
 });
 
+// PATCH /projects/:id/chapters/:chapterId
+// Update a chapter's content manually via the frontend editor
+app.patch('/projects/:id/chapters/:chapterId', async (req, res) => {
+  try {
+    const project = await ProjectModel.findOne({ id: req.params.id });
+    if (!project) return res.status(404).json({ error: 'Project not found' });
+
+    const chapter = project.chapters.find((c: any) => c.id === req.params.chapterId);
+    if (!chapter) return res.status(404).json({ error: 'Chapter not found' });
+
+    const { content } = req.body;
+    if (typeof content !== 'string') return res.status(400).json({ error: 'content is required' });
+
+    // Store original content if this is the first edit
+    if (!chapter.originalContent) {
+      chapter.originalContent = chapter.content;
+    }
+
+    chapter.content = content;
+    chapter.wordCount = content.split(/\s+/).filter(Boolean).length;
+    project.updatedAt = new Date().toISOString();
+
+    await project.save();
+    res.json({ success: true, project });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// POST /projects/:id/chapters/:chapterId/regenerate
+// Enqueues the background job for regenerating ONE specific chapter
+app.post('/projects/:id/chapters/:chapterId/regenerate', async (req, res) => {
+  try {
+    const project = await ProjectModel.findOne({ id: req.params.id });
+    if (!project) return res.status(404).json({ error: 'Project not found' });
+
+    const chapter = project.chapters.find((c: any) => c.id === req.params.chapterId);
+    if (!chapter) return res.status(404).json({ error: 'Chapter not found' });
+
+    console.log(`[Queue] Adding novel job to regenerate chapter ${chapter.number} for project: ${project.title}`);
+
+    chapter.status = 'generating';
+    project.status = 'writing';
+    await project.save();
+
+    // Queue the novel writing background job passing chapterId
+    const job = await novelQueue.add(
+      `novel-job-${project.id}-${chapter.id}`,
+      { projectId: project.id, chapterId: chapter.id },
+      { jobId: `regen-${project.id}-${chapter.id}` } 
+    );
+
+    res.status(202).json({
+      success: true,
+      message: 'Chapter regeneration job successfully queued',
+      jobId: job.id,
+      project,
+    });
+  } catch (error: any) {
+    console.error('[Queue] Error queuing job:', error.message);
+    res.status(500).json({ error: error.message });
+  }
+});
+
 // GET /projects/:id/export?format=docx|txt
 // Exports the compiled novel into a single document file.
 app.get('/projects/:id/export', async (req, res) => {

@@ -84,6 +84,7 @@ const ChapterSchema = new Schema({
   title: { type: String, required: true },
   outline: { type: ChapterOutlineSchema, required: true },
   content: { type: String, default: '' },
+  originalContent: { type: String, default: '' },
   status: { type: String, enum: ['draft', 'outlining', 'generating', 'completed', 'failed'], default: 'draft' },
   wordCount: { type: Number, default: 0 },
   createdAt: { type: String, default: () => new Date().toISOString() },

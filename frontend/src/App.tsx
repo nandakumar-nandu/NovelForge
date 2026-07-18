@@ -9,6 +9,7 @@ import {
 import BibleEditor from './components/BibleEditor';
 import PlotOutlinePanel from './components/PlotOutlinePanel';
 import GenerationPanel from './components/GenerationPanel';
+import ChapterEditor from './components/ChapterEditor';
 import { io } from 'socket.io-client';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -146,6 +147,8 @@ export default function App() {
   const [outlineProject, setOutlineProject] = useState<any | null>(null);
   // Generation panel — tracks which project's novel generation panel is open
   const [generationProject, setGenerationProject] = useState<any | null>(null);
+  // Editor panel — tracks which project's manuscript editor is open
+  const [editorProject, setEditorProject] = useState<any | null>(null);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [wizardStep, setWizardStep] = useState(0);
@@ -585,6 +588,14 @@ export default function App() {
                         </button>
                         <span className="text-slate-700">·</span>
                         <button
+                          id={`btn-open-editor-${project.id}`}
+                          onClick={() => setEditorProject(project)}
+                          className="text-xs text-sky-400 hover:text-sky-300 font-semibold transition flex items-center space-x-1"
+                        >
+                          <FileText className="w-3 h-3" /><span>Open Editor</span>
+                        </button>
+                        <span className="text-slate-700">·</span>
+                        <button
                           id={`btn-write-novel-card-${project.id}`}
                           onClick={() => setGenerationProject(project)}
                           className="text-xs text-emerald-400 hover:text-emerald-300 font-semibold transition flex items-center space-x-1"
@@ -871,6 +882,18 @@ export default function App() {
           onClose={() => setGenerationProject(null)}
           onJobStarted={(projectId) => {
             setProjects(prev => prev.map(p => p.id === projectId ? { ...p, status: 'writing' } : p));
+          }}
+        />
+      )}
+
+      {/* ── MANUSCRIPT EDITOR SLIDE-OVER ── */}
+      {editorProject && (
+        <ChapterEditor
+          project={editorProject}
+          onClose={() => setEditorProject(null)}
+          onSaved={(updated: any) => {
+            setProjects(prev => prev.map(p => p.id === updated.id ? { ...p, ...updated } : p));
+            setEditorProject((prev: any) => prev ? { ...prev, ...updated } : null);
           }}
         />
       )}

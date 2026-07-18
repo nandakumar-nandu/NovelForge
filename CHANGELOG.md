@@ -2,6 +2,15 @@
 
 All notable changes to the NovelForge project will be documented in this file.
 
+## [0.8.0] - 2026-07-18 11:35:00+05:30
+
+### Added
+- **Chapter Editor**: A new interface to read chapters in sequence and manually edit them using a rich text area.
+- **Version History**: Saves the original generated chapter content alongside manual edits, with a toggle to view the original version.
+- **Single Chapter Regeneration**: "Regenerate Chapter" button allows re-running generation for just one chapter, maintaining narrative consistency using the existing story bible and continuity ledger up to that point.
+- Updated `WALKTHROUGH.md` with "Editing Chapters" and "Chapter Regeneration" sections.
+- Updated `SCREENTOUR.md` detailing the "Chapter Editor" screen.
+
 ## [0.7.0] - 2026-07-18 10:59:18+05:30
 
 ### Added
