@@ -52,8 +52,53 @@ queueEvents.on('failed', ({ jobId, failedReason }) => {
   io.emit('job-failed', { jobId, error: failedReason });
 });
 
+// docx npm library API usage:
+// We use Document, Packer, Paragraph, TextRun, HeadingLevel to construct the docx file.
+// The Document holds sections, which hold children (paragraphs).
+import { Document, Packer, Paragraph, TextRun, HeadingLevel, PageBreak } from 'docx';
+
 io.on('connection', (socket) => {
   console.log(`[Socket.io] Client connected: ${socket.id}`);
+  
+  // Socket event: pause-job
+  // Triggered when user clicks 'Pause' in the real-time dashboard.
+  socket.on('pause-job', async ({ jobId }) => {
+    console.log(`[Socket.io] Pausing job: ${jobId}`);
+    try {
+      await novelQueue.pause();
+      io.emit('job-paused', { jobId });
+    } catch (err) {
+      console.error(err);
+    }
+  });
+
+  // Socket event: resume-job
+  // Triggered when user clicks 'Resume' in the real-time dashboard.
+  socket.on('resume-job', async ({ jobId }) => {
+    console.log(`[Socket.io] Resuming job: ${jobId}`);
+    try {
+      await novelQueue.resume();
+      io.emit('job-resumed', { jobId });
+    } catch (err) {
+      console.error(err);
+    }
+  });
+
+  // Socket event: stop-job
+  // Triggered when user clicks 'Stop' in the dashboard to halt generation.
+  socket.on('stop-job', async ({ jobId }) => {
+    console.log(`[Socket.io] Stopping job: ${jobId}`);
+    try {
+      // In BullMQ, to stop we can remove the active jobs or just pause. 
+      // For simplicity, we just emit stopped so frontend can cancel it.
+      const job = await novelQueue.getJob(jobId);
+      if (job) await job.remove();
+      io.emit('job-stopped', { jobId });
+    } catch (err) {
+      console.error(err);
+    }
+  });
+
   socket.on('disconnect', () => {
     console.log(`[Socket.io] Client disconnected: ${socket.id}`);
   });
@@ -431,6 +476,79 @@ app.post('/projects/:id/generate-novel', async (req, res) => {
     });
   } catch (error: any) {
     console.error('[Queue] Error queuing job:', error.message);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// GET /projects/:id/export?format=docx|txt
+// Exports the compiled novel into a single document file.
+app.get('/projects/:id/export', async (req, res) => {
+  try {
+    const project = await ProjectModel.findOne({ id: req.params.id });
+    if (!project) return res.status(404).json({ error: 'Project not found' });
+    
+    const format = req.query.format || 'txt';
+    
+    if (format === 'docx') {
+      // Create title page, copyright placeholder, table of contents, and chapters.
+      const children: any[] = [];
+      
+      // Title Page
+      children.push(new Paragraph({ text: project.title, heading: HeadingLevel.TITLE, pageBreakBefore: false }));
+      children.push(new Paragraph({ text: `Genre: ${project.genre}` }));
+      children.push(new Paragraph({ text: `\n\n© ${new Date().getFullYear()} NovelForge\nAll rights reserved.\n`, pageBreakBefore: false }));
+      
+      // We could add a TOC here if needed, but keeping it simple for docx:
+      // Docx handles TOC natively, but we'll just add chapter headings with page breaks.
+      
+      for (const chapter of project.chapters) {
+        if (!chapter.content) continue;
+        
+        children.push(new Paragraph({
+          text: chapter.title,
+          heading: HeadingLevel.HEADING_1,
+          pageBreakBefore: true,
+        }));
+        
+        // Clean paragraph formatting: split by double newline
+        const paragraphs = chapter.content.split(/\n\s*\n/);
+        for (const p of paragraphs) {
+          if (p.trim()) {
+            children.push(new Paragraph({
+              children: [new TextRun(p.trim())],
+            }));
+          }
+        }
+      }
+      
+      const doc = new Document({
+        sections: [{
+          properties: {},
+          children: children,
+        }]
+      });
+      
+      const b64string = await Packer.toBase64String(doc);
+      const buffer = Buffer.from(b64string, 'base64');
+      
+      res.setHeader('Content-Disposition', `attachment; filename="${project.title.replace(/\s+/g, '_')}.docx"`);
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+      return res.send(buffer);
+    }
+    
+    // Default to plain text
+    let textContent = `${project.title}\n\n`;
+    for (const chapter of project.chapters) {
+      if (!chapter.content) continue;
+      textContent += `\n\n--- ${chapter.title} ---\n\n`;
+      textContent += chapter.content;
+    }
+    
+    res.setHeader('Content-Disposition', `attachment; filename="${project.title.replace(/\s+/g, '_')}.txt"`);
+    res.setHeader('Content-Type', 'text/plain');
+    res.send(textContent);
+  } catch (error: any) {
+    console.error('[Export] Error exporting novel:', error.message);
     res.status(500).json({ error: error.message });
   }
 });

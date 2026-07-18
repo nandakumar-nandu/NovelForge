@@ -297,3 +297,29 @@ To prevent the novel from drifting off-course or hallucinating details, NovelFor
    - Active subplots
    - Timeline progression
    These newly extracted facts are added to the Continuity Ledger, ensuring that all future chapters generated will inherit this updated state and remain perfectly consistent.
+
+---
+
+## Live Dashboard
+
+While the worker generates your novel in the background, you can monitor its progress in real-time through the **Socket.io Project Dashboard** (accessible via the generation panel).
+
+- **Generation Stage Indicator**: See exactly what the worker is doing (e.g., Drafting, Reviewing, Updating Ledger).
+- **Progress Bar**: Shows the number of chapters completed versus the total chapter count.
+- **Live Word Count**: Automatically updates as chapters are successfully generated.
+- **Estimated API Cost**: Calculates an estimate of the generation cost based on token usage and the current model's price per token (e.g., GPT-4o-mini).
+- **Pause / Resume / Stop Controls**: Have complete control over the worker queue directly from the dashboard.
+- **Error Display & Retry**: If a generation step fails (due to API timeouts or parsing errors), the dashboard provides detailed error logs and a one-click Retry button.
+
+---
+
+## Exporting Your Novel
+
+Once all chapters have been successfully generated and reviewed, you can download your completed manuscript directly from the project dashboard.
+
+- **DOCX Export**: The primary export format. NovelForge generates a fully formatted `.docx` file complete with:
+  - A Title Page
+  - A Copyright placeholder
+  - Chapter headings with automatic page breaks
+  - Clean paragraph formatting ready for publishing or manual editing.
+- **TXT Export**: If you prefer raw text, a plain text version can also be downloaded.

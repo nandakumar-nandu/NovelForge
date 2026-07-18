@@ -113,3 +113,21 @@ Renders a horizontal stepper with three named steps: **Concept → Outline → S
 **Submit**: `POST /api/projects` → on success, closes modal and re-fetches project list. Shows `Loader2` spinner and "Forging…" label while request is in-flight.
 
 **Back / Cancel**: `id="btn-wizard-back"` — returns to previous step (or closes modal if on Step 1). `id="btn-close-wizard"` — always closes.
+
+---
+
+### 3. Project Dashboard (Live Controls) ✅
+
+**Trigger**: Click "Write Novel" on any project card (or the corresponding button) opens the **GenerationPanel**.
+
+**Real-Time Elements**:
+- **Generation Stage Indicator**: Active visual feedback of the current worker state (e.g., queued, generating, completed, failed, paused).
+- **Progress Bar**: An animated visual bar that progresses from 0% to 100% as chapters are generated, driven by live socket events.
+- **Chapter Completion Grid**: A visual grid of squares representing each chapter; updates colors in real-time (grey -> pulsing violet -> emerald) as generation moves through chapters.
+- **Live Word Count**: Automatically increments as each chapter completes.
+- **Estimated API Cost**: Calculates and displays an approximate cost for the generation based on cumulative word count (roughly converting words to tokens and applying current GPT pricing).
+- **Worker Logs**: Scrollable, timestamped text log showing detailed updates from the generation worker.
+- **Queue Controls**: 
+  - **Pause / Resume buttons**: Allows the user to pause generation (updates worker status) and resume later.
+  - **Stop button**: Aborts the generation process.
+  - **Retry button**: Automatically appears if a chapter generation fails, allowing the user to easily restart the failed job.

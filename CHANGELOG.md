@@ -2,6 +2,14 @@
 
 All notable changes to the NovelForge project will be documented in this file.
 
+## [0.7.0] - 2026-07-18 10:59:18+05:30
+
+### Added
+- Socket.io real-time project dashboard in `GenerationPanel.tsx` with generation stage indicator, progress bar, live word count, estimated API cost, error display with retry button, and Pause / Resume / Stop controls.
+- `GET /api/projects/:id/export?format=docx|txt` endpoint using the `docx` library to export the novel with title page, copyright placeholder, chapter headings with page breaks, and clean paragraph formatting.
+- Updated `WALKTHROUGH.md` with "Live Dashboard" and "Exporting Your Novel" sections.
+- Updated `SCREENTOUR.md` detailing the "Project Dashboard" real-time elements.
+
 ## [0.6.0] - 2026-07-18 10:55:49+05:30
 
 ### Added

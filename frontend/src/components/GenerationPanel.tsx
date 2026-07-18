@@ -2,7 +2,8 @@ import { useState, useEffect, useRef } from 'react';
 import { io, Socket } from 'socket.io-client';
 import {
   BookOpen, Sparkles, Loader2, X, CheckCircle, AlertCircle,
-  Zap, PenLine, ChevronDown, ChevronRight, BookText
+  Zap, PenLine, ChevronDown, ChevronRight, BookText,
+  Pause, Play, Square, RefreshCw, DollarSign
 } from 'lucide-react';
 
 interface JobEntry {
@@ -10,7 +11,7 @@ interface JobEntry {
   projectId: string;
   projectTitle: string;
   progress: number;
-  status: 'queued' | 'generating' | 'completed' | 'failed';
+  status: 'queued' | 'generating' | 'completed' | 'failed' | 'paused' | 'stopped';
   error?: string;
 }
 
@@ -67,6 +68,24 @@ export default function GenerationPanel({ project, onClose, onJobStarted }: Gene
       addLog(`❌ Job failed: ${error}`);
     });
 
+    socketRef.current.on('job-paused', ({ jobId }: { jobId: string }) => {
+      if (jobId !== project.id) return;
+      setJobEntry(prev => prev ? { ...prev, status: 'paused' } : null);
+      addLog(`⏸ Job paused.`);
+    });
+
+    socketRef.current.on('job-resumed', ({ jobId }: { jobId: string }) => {
+      if (jobId !== project.id) return;
+      setJobEntry(prev => prev ? { ...prev, status: 'generating' } : null);
+      addLog(`▶ Job resumed.`);
+    });
+
+    socketRef.current.on('job-stopped', ({ jobId }: { jobId: string }) => {
+      if (jobId !== project.id) return;
+      setJobEntry(prev => prev ? { ...prev, status: 'stopped' } : null);
+      addLog(`⏹ Job stopped.`);
+    });
+
     return () => {
       socketRef.current?.disconnect();
     };
@@ -112,6 +131,15 @@ export default function GenerationPanel({ project, onClose, onJobStarted }: Gene
     } finally {
       setIsQueuing(false);
     }
+  const handleControl = (action: 'pause' | 'resume' | 'stop') => {
+    if (!jobEntry || !socketRef.current) return;
+    addLog(`Sending ${action} command...`);
+    socketRef.current.emit(`${action}-job`, { jobId: jobEntry.jobId });
+  };
+
+  const handleRetry = () => {
+    addLog(`Retrying failed job...`);
+    handleStartGeneration();
   };
 
   const isAlreadyWriting = project.status === 'writing';
@@ -156,6 +184,14 @@ export default function GenerationPanel({ project, onClose, onJobStarted }: Gene
             <div className="p-3 bg-slate-900/50 border border-slate-800/60 rounded-xl text-center">
               <span className="text-slate-500 text-[10px] font-medium uppercase tracking-wider block">Words</span>
               <span className="font-bold text-slate-200 text-lg leading-tight">{(totalWords / 1000).toFixed(1)}<span className="text-slate-600 text-sm">k</span></span>
+            </div>
+            <div className="p-3 bg-slate-900/50 border border-slate-800/60 rounded-xl text-center">
+              <span className="text-slate-500 text-[10px] font-medium uppercase tracking-wider block">Est. Cost</span>
+              {/* Estimated API cost (token usage × model price). Rough estimate: 1 word ~ 1.3 tokens. GPT-4o-mini is ~$0.15/1M output tokens */}
+              <span className="font-bold text-emerald-400 text-lg leading-tight flex items-center justify-center">
+                <DollarSign className="w-3.5 h-3.5" />
+                {((totalWords * 1.3) / 1000000 * 0.6).toFixed(3)} {/* Using rough blended price $0.6/1M */}
+              </span>
             </div>
             <div className="p-3 bg-slate-900/50 border border-slate-800/60 rounded-xl text-center">
               <span className="text-slate-500 text-[10px] font-medium uppercase tracking-wider block">Status</span>
@@ -243,12 +279,58 @@ export default function GenerationPanel({ project, onClose, onJobStarted }: Gene
                 <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wide border ${
                   jobEntry.status === 'completed' ? 'bg-emerald-950/50 border-emerald-800/30 text-emerald-400' :
                   jobEntry.status === 'failed' ? 'bg-rose-950/50 border-rose-800/30 text-rose-400' :
+                  jobEntry.status === 'paused' ? 'bg-amber-950/50 border-amber-800/30 text-amber-400' :
+                  jobEntry.status === 'stopped' ? 'bg-slate-900 border-slate-800 text-slate-500' :
                   jobEntry.status === 'generating' ? 'bg-violet-950/60 border-violet-800/40 text-violet-400 animate-pulse' :
                   'bg-slate-800 border-slate-700 text-slate-500'
                 }`}>{jobEntry.status}</span>
               </div>
-              <div className="p-4 bg-slate-950/40 space-y-2">
-                <div className="flex justify-between text-[10px] font-mono text-slate-500">
+              <div className="p-4 bg-slate-950/40 space-y-3">
+                <div className="space-y-2">
+                  <div className="flex justify-between text-[10px] font-mono text-slate-500">
+                    <span>Progress</span>
+                    <span>{jobEntry.progress}%</span>
+                  </div>
+                  <div className="h-2 bg-slate-900 rounded-full overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-violet-600 to-fuchsia-600 transition-all duration-500"
+                      style={{ width: `${jobEntry.progress}%` }}
+                    />
+                  </div>
+                </div>
+                
+                {/* Controls */}
+                <div className="flex items-center justify-between border-t border-slate-800/50 pt-3">
+                  <div className="flex items-center space-x-2">
+                    <button 
+                      onClick={() => handleControl(jobEntry.status === 'paused' ? 'resume' : 'pause')}
+                      disabled={jobEntry.status === 'completed' || jobEntry.status === 'failed' || jobEntry.status === 'stopped'}
+                      className="p-1.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-400 hover:text-slate-200 hover:bg-slate-800 transition disabled:opacity-50"
+                      title={jobEntry.status === 'paused' ? 'Resume' : 'Pause'}
+                    >
+                      {jobEntry.status === 'paused' ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
+                    </button>
+                    <button 
+                      onClick={() => handleControl('stop')}
+                      disabled={jobEntry.status === 'completed' || jobEntry.status === 'failed' || jobEntry.status === 'stopped'}
+                      className="p-1.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-400 hover:text-rose-400 hover:bg-slate-800 transition disabled:opacity-50"
+                      title="Stop"
+                    >
+                      <Square className="w-4 h-4" />
+                    </button>
+                  </div>
+                  
+                  {jobEntry.status === 'failed' && (
+                    <button 
+                      onClick={handleRetry}
+                      className="flex items-center space-x-1 px-2.5 py-1.5 rounded-lg bg-rose-950/50 border border-rose-900/50 text-rose-400 hover:bg-rose-900/50 transition text-xs font-medium"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>Retry Failed Job</span>
+                    </button>
+                  )}
+                </div>
+              </div>
                   <span>Progress</span>
                   <span>{jobEntry.progress}%</span>
                 </div>
