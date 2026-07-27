@@ -10,9 +10,9 @@
   ],
   "scripts": {
     "install:all": "npm install",
-    "dev:backend": "npm --silent run dev --workspace=backend",
-    "dev:frontend": "npm --silent run dev --workspace=frontend",
-    "dev:all": "node --no-warnings scripts/dev.js",
+    "dev:backend": "npm run dev --workspace=backend",
+    "dev:frontend": "npm run dev --workspace=frontend",
+    "dev:all": "concurrently --names \"BACKEND,FRONTEND\" --prefix-colors \"cyan.bold,magenta.bold\" --prefix \"[{name}]\" \"npm:dev:backend\" \"npm:dev:frontend\"",
     "build:shared": "npm run build --workspace=shared",
     "build:backend": "npm run build --workspace=backend",
     "build:frontend": "npm run build --workspace=frontend",
