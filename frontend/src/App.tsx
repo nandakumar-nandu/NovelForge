@@ -156,9 +156,9 @@ export default function App() {
 
   const openSettings = async () => {
     try {
-      const res = await fetchAPI('/api/auth/me');
-      const data = await res.json();
+      const res = await fetchAPI('/api/user/settings');
       if (res.ok) {
+        const data = await res.json();
         setOpenaiKey(data.openaiKey || '');
         setMaxSpendLimit(data.maxSpendLimit || 10);
       }
@@ -169,8 +169,8 @@ export default function App() {
   const saveSettings = async () => {
     setIsSavingSettings(true);
     try {
-      await fetchAPI('/api/auth/me', {
-        method: 'PUT',
+      await fetchAPI('/api/user/settings', {
+        method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ openaiKey, maxSpendLimit })
       });
@@ -181,9 +181,18 @@ export default function App() {
   };
 
   const fetchAPI = async (url: string, options: any = {}) => {
-    const headers = { ...options.headers };
-    if (token) headers['Authorization'] = `Bearer ${token}`;
-    return fetch(url, { ...options, headers });
+    const savedToken = localStorage.getItem('token') || token;
+    const headers = {
+      ...options.headers,
+      ...(savedToken ? { Authorization: `Bearer ${savedToken}` } : {})
+    };
+    const res = await fetch(url, { ...options, headers });
+    if (res.status === 401 || res.status === 403) {
+      console.warn('[Auth] Session expired or invalid token. Redirecting to login.');
+      localStorage.removeItem('token');
+      setToken(null);
+    }
+    return res;
   };
 
   // ── State ────────────────────────────────────────────────────────────────────

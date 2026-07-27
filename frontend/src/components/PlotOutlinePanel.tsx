@@ -72,7 +72,11 @@ export default function PlotOutlinePanel({ project, onClose, onSaved }: PlotOutl
     setIsGenerating(true);
     setFeedback(null);
     try {
-      const res = await fetch(`/api/projects/${project.id}/generate-plot`, { method: 'POST' });
+      const token = localStorage.getItem('token');
+      const res = await fetch(`/api/projects/${project.id}/generate-plot`, {
+        method: 'POST',
+        headers: token ? { Authorization: `Bearer ${token}` } : {}
+      });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Plot generation failed');
       

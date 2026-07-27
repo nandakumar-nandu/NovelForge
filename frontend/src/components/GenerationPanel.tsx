@@ -125,9 +125,13 @@ export default function GenerationPanel({ project, onClose, onJobStarted }: Gene
     try {
       addLog(`Queuing novel generation job for "${project.title}"…`);
       addLog(`Review pass: ${enableReviewPass ? 'ON' : 'OFF'}`);
+      const token = localStorage.getItem('token');
       const res = await fetch(`/api/projects/${project.id}/generate-novel`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
         body: JSON.stringify({ enableReviewPass }),
       });
       const data = await res.json();

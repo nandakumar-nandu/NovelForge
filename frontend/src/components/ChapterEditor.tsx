@@ -51,9 +51,13 @@ export default function ChapterEditor({ project, onClose, onSaved }: ChapterEdit
     setIsSaving(true);
     setFeedback(null);
     try {
+      const token = localStorage.getItem('token');
       const res = await fetch(`/api/projects/${project.id}/chapters/${selectedChapter.id}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
         body: JSON.stringify({ content })
       });
       const data = await res.json();
@@ -75,8 +79,10 @@ export default function ChapterEditor({ project, onClose, onSaved }: ChapterEdit
     setIsRegenerating(true);
     setFeedback(null);
     try {
+      const token = localStorage.getItem('token');
       const res = await fetch(`/api/projects/${project.id}/chapters/${selectedChapter.id}/regenerate`, {
-        method: 'POST'
+        method: 'POST',
+        headers: token ? { Authorization: `Bearer ${token}` } : {}
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to regenerate chapter');

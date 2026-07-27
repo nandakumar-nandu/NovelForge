@@ -309,7 +309,11 @@ export default function BibleEditor({ project, onClose, onSaved }: BibleEditorPr
     setIsGenerating(true);
     setFeedback(null);
     try {
-      const res = await fetch(`/api/projects/${project.id}/generate-bible`, { method: 'POST' });
+      const token = localStorage.getItem('token');
+      const res = await fetch(`/api/projects/${project.id}/generate-bible`, {
+        method: 'POST',
+        headers: token ? { Authorization: `Bearer ${token}` } : {}
+      });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Generation failed');
       
@@ -333,9 +337,13 @@ export default function BibleEditor({ project, onClose, onSaved }: BibleEditorPr
     setIsSaving(true);
     setFeedback(null);
     try {
+      const token = localStorage.getItem('token');
       const res = await fetch(`/api/projects/${project.id}/bible`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
         body: JSON.stringify({ storyBible: bible }),
       });
       const data = await res.json();
