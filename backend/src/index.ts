@@ -683,6 +683,16 @@ async function startServer() {
   });
   connectRedis();
 
+  httpServer.on('error', (err: any) => {
+    if (err.code === 'EADDRINUSE') {
+      console.error(`❌ [Server] Port ${PORT} is already in use by a previous Node process.`);
+      console.error(`👉 Close your previous terminal window or run 'npx kill-port ${PORT}' to free port ${PORT}.`);
+      process.exit(1);
+    } else {
+      console.error('❌ Server socket error:', err);
+    }
+  });
+
   httpServer.listen(PORT, () => {
     console.log(`🚀 [Server] NovelForge API active on http://localhost:${PORT}`);
     console.log(`🩺 [Health] Check status at http://localhost:${PORT}/health`);
