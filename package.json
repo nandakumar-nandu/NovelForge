@@ -10,9 +10,9 @@
   ],
   "scripts": {
     "install:all": "npm install",
-    "dev:backend": "npm --silent run dev --workspace=backend",
-    "dev:frontend": "npm --silent run dev --workspace=frontend",
-    "dev:all": "concurrently --names \"BACKEND,FRONTEND\" --prefix-colors \"cyan.bold,magenta.bold\" --prefix \"[{name}]\" \"npm --silent run dev:backend\" \"npm --silent run dev:frontend\"",
+    "dev:backend": "node --no-warnings node_modules/npm/bin/npm-cli.js --silent run dev --workspace=backend",
+    "dev:frontend": "node --no-warnings node_modules/npm/bin/npm-cli.js --silent run dev --workspace=frontend",
+    "dev:all": "concurrently --names \"BACKEND,FRONTEND\" --prefix-colors \"cyan.bold,magenta.bold\" --prefix \"[{name}]\" \"npm run dev:backend\" \"npm run dev:frontend\"",
     "build:shared": "npm run build --workspace=shared",
     "build:backend": "npm run build --workspace=backend",
     "build:frontend": "npm run build --workspace=frontend",
