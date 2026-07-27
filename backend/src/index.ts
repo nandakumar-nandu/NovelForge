@@ -677,19 +677,19 @@ app.get('/projects/:id/export', authenticateToken, async (req: AuthRequest, res:
 });
 
 async function startServer() {
-  console.log('Connecting to databases in background...');
+  console.log('🔄 Connecting to MongoDB and Redis...');
   connectMongoDB().catch((err) => {
-    console.error('MongoDB async connection failed:', err);
+    console.error('❌ MongoDB async connection failed:', err.message || err);
   });
   connectRedis();
 
   httpServer.listen(PORT, () => {
-    console.log(`[NovelForge Server] Listening on port ${PORT}`);
-    console.log(`Health check available at http://localhost:${PORT}/health`);
+    console.log(`🚀 [Server] NovelForge API active on http://localhost:${PORT}`);
+    console.log(`🩺 [Health] Check status at http://localhost:${PORT}/health`);
   });
 }
 
 startServer().catch((error) => {
-  console.error('Failed to start server:', error);
+  console.error('❌ Server startup failed:', error);
 });
 export default app;

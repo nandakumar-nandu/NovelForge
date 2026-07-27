@@ -328,11 +328,12 @@ Begin directly with the story text:`;
 );
 
 novelWorker.on('completed', (job) => {
-  console.log(`[NovelWorker] Job ${job.id} completed successfully`);
+  console.log(`✅ [NovelWorker] Job ${job.id} completed successfully`);
 });
 
 novelWorker.on('failed', (job, err) => {
-  console.error(`[NovelWorker] Job ${job?.id} failed:`, err.message);
+  console.error(`❌ [NovelWorker] Job ${job?.id} failed:`, err.message);
 });
 
-console.log('[NovelWorker] BullMQ Worker registered and listening for "novel-generation" jobs');
+console.log('⚙️ [Worker] BullMQ Worker registered for "novel-generation" jobs');
+

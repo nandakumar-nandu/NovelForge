@@ -13,4 +13,4 @@ export const novelQueue = new Queue('novel-generation', {
   },
 });
 
-console.log('[NovelQueue] BullMQ Queue initialized for "novel-generation"');
+console.log('📦 [Queue] BullMQ Queue initialized for "novel-generation"');

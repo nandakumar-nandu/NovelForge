@@ -28,23 +28,23 @@ let isRedisConnected = false;
 export async function connectMongoDB() {
   try {
     mongoose.connection.on('connected', () => {
-      console.log('MongoDB connected successfully');
+      console.log('🍃 [MongoDB] Database connected successfully');
       isMongoConnected = true;
     });
 
     mongoose.connection.on('error', (err) => {
-      console.error('MongoDB connection error:', err.message);
+      console.error('❌ [MongoDB] Connection error:', err.message);
       isMongoConnected = false;
     });
 
     mongoose.connection.on('disconnected', () => {
-      console.log('MongoDB disconnected');
+      console.log('⚠️ [MongoDB] Disconnected');
       isMongoConnected = false;
     });
 
     await mongoose.connect(MONGODB_URI);
   } catch (error: any) {
-    console.error('Failed to connect to MongoDB:', error.message || error);
+    console.error('❌ [MongoDB] Failed to connect:', error.message || error);
     isMongoConnected = false;
   }
 }
@@ -56,34 +56,33 @@ export function connectRedis() {
       lazyConnect: true,
       retryStrategy(times) {
         if (times > 3) {
-          console.warn('Redis reconnection attempts exceeded. Stopping retries.');
-          return null; // Stop retrying
+          console.warn('⚠️ [Redis] Reconnection attempts exceeded. Stopping retries.');
+          return null;
         }
         return Math.min(times * 100, 2000);
       }
     });
 
     redisClient.on('connect', () => {
-      console.log('Redis connected successfully');
+      console.log('⚡ [Redis] In-memory cache & job broker connected');
       isRedisConnected = true;
     });
 
     redisClient.on('error', (err) => {
-      console.error('Redis connection error:', err.message);
+      console.error('❌ [Redis] Connection error:', err.message);
       isRedisConnected = false;
     });
 
     redisClient.on('end', () => {
-      console.log('Redis connection closed');
+      console.log('⚠️ [Redis] Connection closed');
       isRedisConnected = false;
     });
 
-    // Initiate connect async
     redisClient.connect().catch((err) => {
-      console.error('Initial Redis connection failed:', err.message);
+      console.error('❌ [Redis] Initial connection failed:', err.message);
     });
   } catch (error: any) {
-    console.error('Failed to create Redis client:', error.message || error);
+    console.error('❌ [Redis] Failed to create client:', error.message || error);
     isRedisConnected = false;
   }
   return redisClient;
