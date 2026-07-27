@@ -195,6 +195,27 @@ export default function App() {
     return res;
   };
 
+  const handleExport = async (projectId: string, title: string, format: 'docx' | 'txt' = 'docx') => {
+    try {
+      const savedToken = localStorage.getItem('token') || token;
+      const res = await fetch(`/api/projects/${projectId}/export?format=${format}`, {
+        headers: savedToken ? { Authorization: `Bearer ${savedToken}` } : {}
+      });
+      if (!res.ok) throw new Error('Export failed');
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${title.replace(/\s+/g, '_')}.${format === 'docx' ? 'docx' : 'txt'}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (err: any) {
+      alert(`Export error: ${err.message}`);
+    }
+  };
+
   // ── State ────────────────────────────────────────────────────────────────────
   const [projects, setProjects] = useState<ProjectCard[]>([]);
   const [isLoadingProjects, setIsLoadingProjects] = useState(true);
@@ -424,25 +445,72 @@ export default function App() {
           {/* Nav */}
           <nav className="p-4 space-y-1.5">
             <span className="px-3 text-[10px] font-bold text-slate-500 tracking-wider uppercase block mb-2">Workspace</span>
-            <a href="#" id="nav-dashboard" className="flex items-center space-x-3 px-3 py-2.5 rounded-lg bg-violet-950/40 text-violet-300 font-medium transition border border-violet-800/30">
+            <button
+              id="nav-dashboard"
+              onClick={() => {
+                setBibleProject(null);
+                setOutlineProject(null);
+                setGenerationProject(null);
+                setEditorProject(null);
+              }}
+              className="w-full flex items-center space-x-3 px-3 py-2.5 rounded-lg bg-violet-950/40 text-violet-300 font-medium transition border border-violet-800/30 text-left"
+            >
               <LayoutDashboard className="w-4 h-4" /><span className="text-sm">Dashboard</span>
-            </a>
-            <a href="#" id="nav-story-bible" className="flex items-center space-x-3 px-3 py-2.5 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800/30 transition">
+            </button>
+
+            <button
+              id="nav-story-bible"
+              onClick={() => {
+                if (projects.length > 0) setBibleProject(projects[0]);
+                else openWizard();
+              }}
+              className="w-full flex items-center space-x-3 px-3 py-2.5 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800/30 transition text-left"
+            >
               <BookMarked className="w-4 h-4" /><span className="text-sm">Story Bible</span>
-            </a>
-            <a href="#" id="nav-chapter-gen" className="flex items-center space-x-3 px-3 py-2.5 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800/30 transition">
+            </button>
+
+            <button
+              id="nav-chapter-gen"
+              onClick={() => {
+                if (projects.length > 0) setGenerationProject(projects[0]);
+                else openWizard();
+              }}
+              className="w-full flex items-center space-x-3 px-3 py-2.5 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800/30 transition text-left"
+            >
               <Layers className="w-4 h-4" /><span className="text-sm">Chapter Generator</span>
-            </a>
-            <a href="#" id="nav-agents" className="flex items-center space-x-3 px-3 py-2.5 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800/30 transition">
-              <Cpu className="w-4 h-4" /><span className="text-sm">Agent Workflows</span>
-            </a>
+            </button>
+
+            <button
+              id="nav-agents"
+              onClick={() => {
+                if (projects.length > 0) setOutlineProject(projects[0]);
+                else openWizard();
+              }}
+              className="w-full flex items-center space-x-3 px-3 py-2.5 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800/30 transition text-left"
+            >
+              <Cpu className="w-4 h-4" /><span className="text-sm">Plot & Outlines</span>
+            </button>
+
             <span className="px-3 text-[10px] font-bold text-slate-500 tracking-wider uppercase block mt-6 mb-2">Output</span>
-            <a href="#" id="nav-export" className="flex items-center space-x-3 px-3 py-2.5 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800/30 transition">
-              <FileText className="w-4 h-4" /><span className="text-sm">Document Export</span>
-            </a>
-            <a href="#" id="nav-config" className="flex items-center space-x-3 px-3 py-2.5 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800/30 transition">
+
+            <button
+              id="nav-export"
+              onClick={() => {
+                if (projects.length > 0) handleExport(projects[0].id, projects[0].title, 'docx');
+                else alert('Create a manuscript first before exporting.');
+              }}
+              className="w-full flex items-center space-x-3 px-3 py-2.5 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800/30 transition text-left"
+            >
+              <FileText className="w-4 h-4" /><span className="text-sm">Document Export (.docx)</span>
+            </button>
+
+            <button
+              id="nav-config"
+              onClick={openSettings}
+              className="w-full flex items-center space-x-3 px-3 py-2.5 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800/30 transition text-left"
+            >
               <Settings className="w-4 h-4" /><span className="text-sm">Configuration</span>
-            </a>
+            </button>
           </nav>
         </div>
 
@@ -717,6 +785,15 @@ export default function App() {
                           className="text-xs text-emerald-400 hover:text-emerald-300 font-semibold transition flex items-center space-x-1"
                         >
                           <Sparkles className="w-3 h-3" /><span>Write Novel</span>
+                        </button>
+                        <span className="text-slate-700">·</span>
+                        <button
+                          id={`btn-export-card-${project.id}`}
+                          onClick={() => handleExport(project.id, project.title, 'docx')}
+                          className="text-xs text-amber-400 hover:text-amber-300 font-semibold transition flex items-center space-x-1"
+                          title="Export novel to DOCX"
+                        >
+                          <FileText className="w-3 h-3" /><span>Export</span>
                         </button>
                       </div>
                     </div>
