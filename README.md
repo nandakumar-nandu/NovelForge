@@ -1,6 +1,31 @@
-# NovelForge ✍️
+<div align="center">
+  <img src="assets/Banner.png" alt="NovelForge Banner" width="100%"/>
+</div>
+
+<br />
 
 NovelForge is an AI-powered workspace for creating full-length novels. Instead of relying on single-shot GPT prompts which lead to continuity drift and character inconsistencies, NovelForge uses a structured, queue-based multi-agent pipeline to generate context-continuous chapters that strictly adhere to a central "Story Bible."
+
+## Screens
+
+| SignIn | Dashboard | Story Bible |
+|---|---|---|
+| ![SignIn](assets/screenshots/SignIn.png) | ![Dashboard](assets/screenshots/Dashboard.png) | ![Story Bible](assets/screenshots/StoryBible.png) |
+
+| ChapterGenerator | Plot and Outlines | Account Settings |
+|---|---|---|
+| ![ChapterGenerator](assets/screenshots/ChapterGenerator.png) | ![PlotOutlines](assets/screenshots/PlotOutlines.png) | ![AccountSettings](assets/screenshots/AccountSettings.png) |
+
+---
+## 🌐 Live Demo
+
+Experience the live deployment of NovelForge:
+
+🔗 **[https://www.novelforge.kpebble.com](https://www.novelforge.kpebble.com)**
+
+> [!TIP]
+> Click **"Explore Demo Sandbox"**
+
 
 ---
 
