@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { io, Socket } from 'socket.io-client';
+import { io } from 'socket.io-client';
 import {
   BookOpen, Sparkles, Loader2, X, CheckCircle, AlertCircle,
   Zap, PenLine, ChevronDown, ChevronRight, BookText,
@@ -35,7 +35,11 @@ export default function GenerationPanel({ project, onClose, onJobStarted }: Gene
   const [isLogOpen, setIsLogOpen] = useState(true);
   const [logs, setLogs] = useState<string[]>([]);
   const logEndRef = useRef<HTMLDivElement>(null);
-  const socketRef = useRef<Socket | null>(null);
+  const socketRef = useRef<ReturnType<typeof io> | null>(null);
+
+  // Quality Review Pass toggle — defaults to ON (safest quality setting)
+  // When ON: adds one extra OpenAI call per chapter for critic/revision pass
+  const [enableReviewPass, setEnableReviewPass] = useState(true);
 
   const completedChapters = project.chapters.filter(c => c.status === 'completed').length;
   const totalWords = project.chapters.reduce((sum, c) => sum + (c.wordCount || 0), 0);
@@ -101,6 +105,18 @@ export default function GenerationPanel({ project, onClose, onJobStarted }: Gene
     setLogs(prev => [...prev, `[${timestamp}] ${msg}`]);
   };
 
+  // ── PRE-FLIGHT COST ESTIMATE ──────────────────────────────────────────────
+  // Formula: targetWordCount × 1.5 tokens/word (rough LLM tokenisation rate)
+  // Min cost: input-side only ($0.15/1M tokens for gpt-4o-mini)
+  // Max cost: output tokens × 2 passes if review is on ($0.60/1M × 2)
+  // These are estimates — actual cost depends on model, exact token count, and passes.
+  const targetWords = (project as any).targetWordCount || 80000;
+  const estimatedTokens = targetWords * 1.5;
+  const costMin = (estimatedTokens / 1_000_000) * 0.15;
+  const costMax = enableReviewPass
+    ? (estimatedTokens / 1_000_000) * 0.60 * 2
+    : (estimatedTokens / 1_000_000) * 0.60;
+
   const handleStartGeneration = async () => {
     setIsQueuing(true);
     setFeedback(null);
@@ -108,7 +124,12 @@ export default function GenerationPanel({ project, onClose, onJobStarted }: Gene
 
     try {
       addLog(`Queuing novel generation job for "${project.title}"…`);
-      const res = await fetch(`/api/projects/${project.id}/generate-novel`, { method: 'POST' });
+      addLog(`Review pass: ${enableReviewPass ? 'ON' : 'OFF'}`);
+      const res = await fetch(`/api/projects/${project.id}/generate-novel`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enableReviewPass }),
+      });
       const data = await res.json();
 
       if (!res.ok) throw new Error(data.error || 'Failed to queue generation job');
@@ -238,6 +259,64 @@ export default function GenerationPanel({ project, onClose, onJobStarted }: Gene
                 <p className="font-semibold text-amber-300">Plot structure required</p>
                 <p className="text-amber-500/80 mt-0.5">Open "Plot & Outline" and generate the plot structure first before writing the novel.</p>
               </div>
+            </div>
+          )}
+
+          {/* ── PRE-FLIGHT ESTIMATE + REVIEW TOGGLE ── */}
+          {hasPlot && !isAlreadyWriting && (
+            <div className="p-4 bg-slate-900/40 border border-slate-800/50 rounded-xl space-y-3">
+              {/* Cost estimate */}
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider flex items-center space-x-1.5">
+                  <DollarSign className="w-3 h-3 text-emerald-500" />
+                  <span>Pre-flight Cost Estimate</span>
+                </span>
+                <span className="text-xs font-mono text-emerald-400 font-bold">
+                  ~${costMin.toFixed(3)} – ${costMax.toFixed(3)}
+                </span>
+              </div>
+              <p className="text-[10px] text-slate-600 leading-relaxed">
+                Based on {targetWords.toLocaleString()} target words × 1.5 tokens/word
+                {enableReviewPass ? ' × 2 passes (generation + review)' : ' × 1 pass (generation only)'}.
+                Priced at gpt-4o-mini rates. Actual cost may vary.
+              </p>
+
+              {/* Quality Review Pass toggle */}
+              <label
+                htmlFor="toggle-review-pass"
+                className="flex items-start space-x-3 cursor-pointer group"
+              >
+                <div className="relative mt-0.5 shrink-0">
+                  <input
+                    id="toggle-review-pass"
+                    type="checkbox"
+                    checked={enableReviewPass}
+                    onChange={e => setEnableReviewPass(e.target.checked)}
+                    className="sr-only"
+                  />
+                  <div className={`w-8 h-4 rounded-full transition-colors ${
+                    enableReviewPass ? 'bg-violet-600' : 'bg-slate-700'
+                  }`} />
+                  <div className={`absolute top-0.5 left-0.5 w-3 h-3 rounded-full bg-white shadow transition-transform ${
+                    enableReviewPass ? 'translate-x-4' : 'translate-x-0'
+                  }`} />
+                </div>
+                <div>
+                  <p className="text-xs font-semibold text-slate-300 group-hover:text-slate-100 transition">
+                    Quality Review Pass
+                    <span className={`ml-2 text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                      enableReviewPass
+                        ? 'bg-violet-900/60 text-violet-400'
+                        : 'bg-slate-800 text-slate-500'
+                    }`}>{enableReviewPass ? 'ON' : 'OFF'}</span>
+                  </p>
+                  <p className="text-[10px] text-slate-600 mt-0.5 leading-relaxed">
+                    {enableReviewPass
+                      ? 'Each chapter is reviewed by a critic agent for POV errors, contradictions & weak transitions before saving. Recommended.'
+                      : 'Chapters are saved without review — faster and cheaper, but may contain inconsistencies.'}
+                  </p>
+                </div>
+              </label>
             </div>
           )}
 

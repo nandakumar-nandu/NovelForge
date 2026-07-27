@@ -16,7 +16,7 @@ import {
   generateChapterOutlines,
 } from './services/plotService';
 import { createServer } from 'http';
-import { Server } from 'socket.io';
+import { Server, Socket } from 'socket.io';
 import { QueueEvents } from 'bullmq';
 import { novelQueue } from './queues/novelQueue';
 import './workers/novelWorker'; // starts worker process
@@ -60,12 +60,12 @@ queueEvents.on('failed', ({ jobId, failedReason }) => {
 // The Document holds sections, which hold children (paragraphs).
 import { Document, Packer, Paragraph, TextRun, HeadingLevel, PageBreak } from 'docx';
 
-io.on('connection', (socket) => {
+io.on('connection', (socket: Socket) => {
   console.log(`[Socket.io] Client connected: ${socket.id}`);
   
   // Socket event: pause-job
   // Triggered when user clicks 'Pause' in the real-time dashboard.
-  socket.on('pause-job', async ({ jobId }) => {
+  socket.on('pause-job', async ({ jobId }: { jobId: string }) => {
     console.log(`[Socket.io] Pausing job: ${jobId}`);
     try {
       await novelQueue.pause();
@@ -77,7 +77,7 @@ io.on('connection', (socket) => {
 
   // Socket event: resume-job
   // Triggered when user clicks 'Resume' in the real-time dashboard.
-  socket.on('resume-job', async ({ jobId }) => {
+  socket.on('resume-job', async ({ jobId }: { jobId: string }) => {
     console.log(`[Socket.io] Resuming job: ${jobId}`);
     try {
       await novelQueue.resume();
@@ -89,7 +89,7 @@ io.on('connection', (socket) => {
 
   // Socket event: stop-job
   // Triggered when user clicks 'Stop' in the dashboard to halt generation.
-  socket.on('stop-job', async ({ jobId }) => {
+  socket.on('stop-job', async ({ jobId }: { jobId: string }) => {
     console.log(`[Socket.io] Stopping job: ${jobId}`);
     try {
       // In BullMQ, to stop we can remove the active jobs or just pause. 
@@ -493,7 +493,9 @@ app.patch('/projects/:id/bible', authenticateToken, async (req: AuthRequest, res
 });
 
 // POST /projects/:id/generate-novel
-// Enqueues the background job for chapter-by-chapter generation
+// Enqueues the background job for chapter-by-chapter generation.
+// Accepts optional `enableReviewPass` (boolean, default true) in the request body.
+// When true, each chapter goes through a critic/revision pass before being saved.
 app.post('/projects/:id/generate-novel', authenticateToken, async (req: AuthRequest, res: express.Response) => {
   try {
     const project = await ProjectModel.findOne({ id: req.params.id, userId: (req as any).userId });
@@ -503,13 +505,20 @@ app.post('/projects/:id/generate-novel', authenticateToken, async (req: AuthRequ
       return res.status(400).json({ error: 'Generate a plot structure first before writing the novel' });
     }
 
-    console.log(`[Queue] Adding novel job to queue for project: ${project.title}`);
+    // enableReviewPass defaults to true if not provided — the safer default
+    const enableReviewPass = req.body.enableReviewPass !== false;
 
-    // Queue the novel writing background job
+    console.log(
+      `[Queue] Adding novel job to queue for project: ${project.title} ` +
+      `| Review pass: ${enableReviewPass ? 'ON' : 'OFF'}`
+    );
+
+    // Queue the novel writing background job.
+    // We pass enableReviewPass into job.data so the worker can honour the user's choice.
     const job = await novelQueue.add(
       `novel-job-${project.id}`,
-      { projectId: project.id },
-      { jobId: project.id } // Set jobId to project.id to prevent duplicate jobs
+      { projectId: project.id, enableReviewPass },
+      { jobId: project.id } // jobId = project.id prevents duplicate jobs for the same project
     );
 
     project.status = 'writing';
@@ -518,8 +527,9 @@ app.post('/projects/:id/generate-novel', authenticateToken, async (req: AuthRequ
 
     res.status(202).json({
       success: true,
-      message: 'Novel generation job successfully queued',
+      message: `Novel generation job queued (review pass: ${enableReviewPass ? 'on' : 'off'})`,
       jobId: job.id,
+      enableReviewPass,
       project,
     });
   } catch (error: any) {
@@ -527,6 +537,7 @@ app.post('/projects/:id/generate-novel', authenticateToken, async (req: AuthRequ
     res.status(500).json({ error: error.message });
   }
 });
+
 
 // PATCH /projects/:id/chapters/:chapterId
 // Update a chapter's content manually via the frontend editor

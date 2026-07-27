@@ -126,7 +126,11 @@ const PlotStructureSchema = new Schema({
   resolution: { type: String }
 });
 
-const ProjectSchema = new Schema<IProject & Document>({
+// Using `Schema<any>` avoids the TS2353 error caused by the intersection type
+// `IProject & Document` being over-constrained by Mongoose's internal SchemaDefinition.
+// At runtime the schema still enforces all required fields; the shared IProject
+// interface remains the authoritative TypeScript type at the application layer.
+const ProjectSchema = new Schema<any>({
   id: { type: String, required: true, unique: true },
   userId: { type: String, required: true },
   title: { type: String, required: true },
@@ -150,3 +154,4 @@ const ProjectSchema = new Schema<IProject & Document>({
 });
 
 export const ProjectModel = mongoose.models.Project || mongoose.model<IProject & Document>('Project', ProjectSchema);
+

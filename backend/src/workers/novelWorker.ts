@@ -2,10 +2,10 @@ import { Worker } from 'bullmq';
 import OpenAI from 'openai';
 import { ProjectModel } from '../models/Project';
 import { User } from '../models/User';
+import { reviewChapter, getLastReviewTokenCount } from '../services/reviewService';
+import { updateLedger, getLastLedgerTokenCount } from '../services/continuityService';
 
 const MODEL = process.env.OPENAI_MODEL || 'gpt-4o-mini';
-
-
 
 // ─── ARCHITECTURE DECISION COMMENT ──────────────────────────────────────────
 // BullMQ runs in a persistent Node.js worker process completely decoupled from
@@ -16,40 +16,54 @@ const MODEL = process.env.OPENAI_MODEL || 'gpt-4o-mini';
 // because its state and jobs are managed persistently inside Redis.
 // ─────────────────────────────────────────────────────────────────────────────
 
+// ─── GENERATION PIPELINE OVERVIEW ───────────────────────────────────────────
+// For each chapter, the worker runs four sequential steps:
+//   Step 1 — Context Building    : assemble outline + bible + previous chapter + ledger
+//   Step 2 — Prose Generation    : call OpenAI, produce draft chapter
+//   Step 2b — Quality Review     : (if enableReviewPass=true) critic pass corrects errors
+//   Step 3 — Immediate Save      : persist finalised prose to MongoDB before next chapter
+//   Step 4 — Continuity Ledger   : extract new facts via continuityService and update ledger
+// ─────────────────────────────────────────────────────────────────────────────
+
 // Use a plain object connection config to avoid ioredis version mismatches
 // between the top-level ioredis package and BullMQ's bundled ioredis.
 const connection = { host: 'localhost', port: 6379 };
 
+// Cost per 1M tokens (rough blended gpt-4o-mini rate used for spend tracking)
+const COST_PER_M_TOKENS = 10.00;
+
 export const novelWorker = new Worker(
   'novel-generation',
   async (job) => {
-    const { projectId, chapterId } = job.data;
-    console.log(`[NovelWorker] Starting manuscript generation for project: ${projectId}${chapterId ? ` (Chapter Regeneration: ${chapterId})` : ''}`);
+    const { projectId, chapterId, enableReviewPass = true } = job.data;
+    console.log(
+      `[NovelWorker] Starting generation for project: ${projectId}` +
+      (chapterId ? ` (Regenerating chapter: ${chapterId})` : '') +
+      ` | Review pass: ${enableReviewPass ? 'ON' : 'OFF'}`
+    );
 
-    
-
-    // Fetch the project from MongoDB
-    
+    // Fetch project from MongoDB
     const project = await ProjectModel.findOne({ id: projectId });
     if (!project) throw new Error(`Project ${projectId} not found`);
 
-    // Fetch user and check spend limits
+    // Fetch user and validate their API key and spend limit
     const user: any = await User.findById(project.userId);
     if (!user) throw new Error('User not found');
-    if (!user.openaiKey) throw new Error('OpenAI API key missing. Please set it in Settings.');
+    if (!user.openaiKey) {
+      throw new Error('OpenAI API key missing. Please add it in Account Settings.');
+    }
     if (user.currentSpend >= user.maxSpendLimit) {
-       project.status = 'planning'; // or some paused state
-       await project.save();
-       throw new Error('Maximum spend limit reached. Generation paused.');
+      project.status = 'planning';
+      await project.save();
+      throw new Error(
+        `Maximum spend limit ($${user.maxSpendLimit.toFixed(2)}) reached. Generation paused.`
+      );
     }
 
-    const client = new OpenAI({
-      apiKey: user.openaiKey,
-      timeout: 180_000,
-    });
+    // Initialise OpenAI client with the user's own API key.
+    // We create one client per job (not per chapter) to share the HTTP agent.
+    const client = new OpenAI({ apiKey: user.openaiKey, timeout: 180_000 });
 
-
-    // Mark project as writing
     project.status = 'writing';
     await project.save();
 
@@ -58,40 +72,38 @@ export const novelWorker = new Worker(
     for (let i = 0; i < totalChapters; i++) {
       const chapter = project.chapters[i];
 
-      // If chapterId is provided, we are in "Regenerate This Chapter" mode.
-      // We skip all other chapters.
-      // Regeneration maintains consistency because we still pass the same Story Bible
-      // and the existing Continuity Ledger up to this point, ensuring it slots perfectly
-      // into the surrounding narrative without breaking the world state.
-      if (chapterId && chapter.id !== chapterId) {
+      // ── REGENERATION MODE ──────────────────────────────────────────────────
+      // If chapterId is provided, skip all chapters except the targeted one.
+      // Regeneration maintains consistency because we still pass the same Story
+      // Bible and the Continuity Ledger up to this chapter's original point,
+      // so the new prose slots seamlessly into the surrounding narrative.
+      if (chapterId && chapter.id !== chapterId) continue;
+
+      // Skip chapters already completed in a full-novel run
+      if (!chapterId && chapter.status === 'completed') {
+        console.log(`[NovelWorker] Chapter ${chapter.number} already done — skipping.`);
         continue;
       }
 
-      // Update progress. This invokes BullMQ's progress system which emits
-      // a Redis Pub/Sub event, eventually picked up by our Server QueueEvents
-      // to broadcast real-time state to the client via Socket.io.
+      // Update BullMQ progress (triggers Socket.io broadcast to the dashboard)
       const progressPercent = Math.round((i / totalChapters) * 100);
       await job.updateProgress(progressPercent);
-      console.log(`[NovelWorker] Project ${projectId}: Processing Chapter ${chapter.number}/${totalChapters} (${progressPercent}%)`);
-
-      if (!chapterId && chapter.status === 'completed') {
-        console.log(`[NovelWorker] Chapter ${chapter.number} is already completed. Skipping.`);
-        continue;
-      }
+      console.log(
+        `[NovelWorker] Project ${projectId}: Chapter ${chapter.number}/${totalChapters} (${progressPercent}%)`
+      );
 
       chapter.status = 'generating';
       await project.save();
 
-      // ── STEP 1: CONTEXT BUILDING ────────────────────────────────────────────
-      // To prevent "continuity drift" (the LLM forgetting character details,
-      // changing settings, or contradicting prior events), we assemble a
-      // highly specific context blueprint. We inject ONLY relevant assets
-      // (outline, world lore, character traits, previous summary, active logs)
-      // so we don't overflow the model's context window while maximizing consistency.
-      // ────────────────────────────────────────────────────────────────────────
+      // ── STEP 1: CONTEXT BUILDING ─────────────────────────────────────────
+      // We inject only the assets relevant to THIS chapter (not the entire bible)
+      // to avoid filling the context window with irrelevant world-building details.
+      // The model performs better with focused, chapter-specific context than with
+      // a 10,000-token bible dump that dilutes the specific instructions.
+      // ─────────────────────────────────────────────────────────────────────
 
-      // Filter characters and locations mentioned in this chapter to hydrate context
-      const chapterOutlineText = `${chapter.outline.title} ${chapter.outline.synopsis} ${chapter.outline.keyEvents.join(' ')}`;
+      // Filter characters and locations referenced in this chapter's outline
+      const chapterOutlineText = `${chapter.outline.title} ${chapter.outline.synopsis} ${chapter.outline.keyEvents?.join(' ')}`;
       const charactersInScope = (project.storyBible?.characters || []).filter((c: any) =>
         chapterOutlineText.toLowerCase().includes(c.name.toLowerCase())
       );
@@ -99,27 +111,30 @@ export const novelWorker = new Worker(
         chapterOutlineText.toLowerCase().includes(l.name.toLowerCase())
       );
 
-      // Previous chapter context to bridge narrative flow
+      // Previous chapter context bridges the prose from the last chapter into this one
       let previousChapterSummary = 'No previous chapter. This is the opening of the novel.';
       if (i > 0) {
         const prevCh = project.chapters[i - 1];
-        previousChapterSummary = `SUMMARY OF PREVIOUS CHAPTER (${prevCh.title}):
-${prevCh.outline.synopsis}
-ACTUAL PROSE ENDING BEATS:
-${prevCh.content ? prevCh.content.slice(-800) : 'N/A'}`;
+        previousChapterSummary =
+          `SUMMARY OF PREVIOUS CHAPTER (${prevCh.title}):\n` +
+          `${prevCh.outline.synopsis}\n` +
+          `ACTUAL PROSE ENDING BEATS:\n` +
+          `${prevCh.content ? prevCh.content.slice(-800) : 'N/A'}`;
       }
 
-      // Active facts from the continuity ledger
+      // Only active ledger facts are injected — resolved or superseded facts
+      // are excluded to keep the context tight and avoid contradicting updates
       const activeFacts = (project.continuityLedger?.entries || [])
         .filter((entry: any) => entry.status === 'active')
         .map((entry: any) => `- Ch ${entry.chapterNumber}: ${entry.factDetails}`)
         .join('\n');
 
-      const systemPrompt = `You are an elite novelist specializing in ${project.genre} fiction.
-Your role is to write the actual prose for the current chapter.
-Your prose must match the Tone (${project.tone}) and Style Preferences (${project.stylePreferences || 'standard third-person limited'}) of this project.
-Write immersive, detailed, and dramatically structured prose with natural dialogue and rich sensory details.
-Do NOT write summaries, explanations, or metadata. Respond ONLY with the raw chapter prose.`;
+      const systemPrompt =
+        `You are an elite novelist specialising in ${project.genre} fiction.\n` +
+        `Write the actual prose for the current chapter.\n` +
+        `Match the Tone: ${project.tone}. Style: ${project.stylePreferences || 'standard third-person limited'}.\n` +
+        `Write immersive, dramatic prose with natural dialogue and rich sensory detail.\n` +
+        `Do NOT write summaries, chapter notes, or markdown headers. Start directly with story text.`;
 
       const userPrompt = `
 NOVEL PROFILE:
@@ -130,22 +145,24 @@ NOVEL PROFILE:
 
 ---
 
-STORY BIBLE WORLD RULES:
+STORY BIBLE — WORLD RULES:
 ${project.storyBible?.worldRules || 'N/A'}
-${project.storyBible?.magicTechRules ? `Magic/Tech Rules:\n${project.storyBible.magicTechRules}` : ''}
+${project.storyBible?.magicTechRules ? `\nMagic/Tech Rules:\n${project.storyBible.magicTechRules}` : ''}
 
-HYDRATED SETTINGS:
-${locationsInScope.map((l: any) => `- ${l.name}: ${l.description}. Atmosphere: ${l.loreContext || ''}`).join('\n')}
+HYDRATED SETTINGS FOR THIS CHAPTER:
+${locationsInScope.map((l: any) => `- ${l.name}: ${l.description}. Atmosphere: ${l.loreContext || ''}`).join('\n') || 'N/A'}
 
-HYDRATED CHARACTER SHEETS:
-${charactersInScope.map((c: any) => `- Name: ${c.name} | Role: ${c.role} | Personality: ${c.description} | Voice: ${c.personality} | Backstory: ${c.backstory}`).join('\n')}
+HYDRATED CHARACTER SHEETS FOR THIS CHAPTER:
+${charactersInScope.map((c: any) =>
+  `- Name: ${c.name} | Role: ${c.role} | Personality: ${c.description} | Voice: ${c.personality} | Arc: ${c.arcOverview}`
+).join('\n') || 'N/A'}
 
 ---
 
-NARRATIVE PIPELINE CONTINUITY:
+NARRATIVE CONTINUITY:
 ${previousChapterSummary}
 
-ACTIVE CONTINUITY LEDGER (Immutable facts that must not be contradicted):
+ACTIVE CONTINUITY LEDGER (facts that must not be contradicted):
 ${activeFacts || 'No active facts logged yet.'}
 
 ---
@@ -157,22 +174,20 @@ CHAPTER OUTLINE BLUEPRINT:
 - POV Character: ${chapter.outline.povCharacter || 'Protagonist'}
 - Setting/Location: ${chapter.outline.location || 'Default setting'}
 - Purpose: ${chapter.outline.purpose || chapter.outline.synopsis}
-- Specific Scene Beats / Events to write:
+- Scene Beats to write:
 ${(chapter.outline.keyEvents || []).map((beat: string, idx: number) => `  ${idx + 1}. ${beat}`).join('\n')}
 - Conflict/Tension: ${chapter.outline.conflict || 'Standard tension'}
 - Closing Hook: ${chapter.outline.closingHook || 'Narrative transition'}
 
-Write the full, complete chapter prose now. Adhere to the target word count (${chapter.outline.targetWordCount || 3000} words) and spacing rules.
-Do not write introduction, epilogue notes, or markdown headers. Start directly with the story text:
-`;
+Write the full, complete chapter prose now. Adhere to the target word count of ${chapter.outline.targetWordCount || 3000} words.
+Begin directly with the story text:`;
 
-      console.log(`[NovelWorker] Sending prompt to OpenAI for Chapter ${chapter.number}...`);
-
-      // ── STEP 2: PROSE GENERATION ────────────────────────────────────────────
-      // Generate prose via OpenAI with moderate temperature to encourage stylistic
-      // flair while respecting strict outline constraints.
-      // ────────────────────────────────────────────────────────────────────────
-      const response = await client.chat.completions.create({
+      // ── STEP 2: PROSE GENERATION ──────────────────────────────────────────
+      // Temperature 0.7: creative enough for varied prose, constrained enough
+      // to respect outline structure and character specifications.
+      // ─────────────────────────────────────────────────────────────────────
+      console.log(`[NovelWorker] Generating prose for Chapter ${chapter.number}...`);
+      const genResponse = await client.chat.completions.create({
         model: MODEL,
         temperature: 0.7,
         messages: [
@@ -181,110 +196,134 @@ Do not write introduction, epilogue notes, or markdown headers. Start directly w
         ],
       });
 
-      
-      const prose = response.choices[0]?.message?.content;
-      const tokens = response.usage?.total_tokens || 0;
-      const cost = (tokens / 1000000) * 10.00; // rough average cost $10/1M tokens
-      user.currentSpend += cost;
+      let prose = genResponse.choices[0]?.message?.content;
+      if (!prose) throw new Error(`OpenAI returned empty prose for Chapter ${chapter.number}`);
+
+      // Track generation cost
+      const genTokens = genResponse.usage?.total_tokens || 0;
+      const genCost = (genTokens / 1_000_000) * COST_PER_M_TOKENS;
+      user.currentSpend += genCost;
       await user.save();
 
+      // Check spend limit after generation
       if (user.currentSpend >= user.maxSpendLimit) {
-         throw new Error('Maximum spend limit reached during generation. Pausing.');
+        throw new Error(
+          `Spend limit ($${user.maxSpendLimit.toFixed(2)}) reached during generation. Pausing after Chapter ${chapter.number}.`
+        );
       }
 
-      if (!prose) throw new Error(`OpenAI failed to return prose for Chapter ${chapter.number}`);
+      // ── STEP 2b: QUALITY REVIEW PASS (optional) ───────────────────────────
+      // The review pass runs the generated prose through a critic agent that
+      // checks for the six most common failure modes in AI-generated long-form
+      // fiction: contradictions, POV errors, timeline errors, character
+      // inconsistencies, repetitive prose, and weak transitions.
+      //
+      // It is gated behind enableReviewPass because it adds one additional
+      // OpenAI call per chapter. For a 20-chapter novel, this is 20 extra calls.
+      // Users with tight budgets or who are iterating quickly can turn it off.
+      // ─────────────────────────────────────────────────────────────────────
+      if (enableReviewPass) {
+        console.log(`[NovelWorker] Running quality review pass for Chapter ${chapter.number}...`);
+        try {
+          prose = await reviewChapter(
+            { ...chapter, content: prose },
+            project.storyBible,
+            project.continuityLedger,
+            user.openaiKey
+          );
 
-      // ── STEP 3: IMMEDIATE PERSISTENCE ───────────────────────────────────────
-      // We save the generated chapter prose to MongoDB immediately. This prevents
-      // data loss if subsequent chapters fail or the server crashes.
-      // ────────────────────────────────────────────────────────────────────────
+          const reviewTokens = getLastReviewTokenCount();
+          const reviewCost = (reviewTokens / 1_000_000) * COST_PER_M_TOKENS;
+          user.currentSpend += reviewCost;
+          await user.save();
+          console.log(
+            `[NovelWorker] Review complete for Chapter ${chapter.number} ` +
+            `(${reviewTokens} tokens, $${reviewCost.toFixed(4)})`
+          );
+        } catch (reviewErr: any) {
+          // Review errors are non-fatal — we save the unreviewed prose rather
+          // than failing the entire chapter and losing the generation.
+          console.error(`[NovelWorker] Review pass failed for Chapter ${chapter.number}: ${reviewErr.message}. Using unreviewed prose.`);
+        }
+      }
+
+      // ── STEP 3: IMMEDIATE PERSISTENCE ───────────────────────────────────
+      // We save to MongoDB immediately after the chapter is finalised (post-review).
+      // This prevents data loss if a subsequent chapter's generation fails or
+      // the server crashes — previous chapters are already safely persisted.
+      // ─────────────────────────────────────────────────────────────────────
       chapter.content = prose;
+      // Preserve the original AI-generated content for the version history toggle
       if (!chapter.originalContent) {
         chapter.originalContent = prose;
       } else if (chapterId) {
-        // If regenerating, overwrite originalContent with the new generation
+        // On regeneration, the new output becomes the new "original"
         chapter.originalContent = prose;
       }
       chapter.wordCount = prose.split(/\s+/).filter(Boolean).length;
       chapter.status = 'completed';
       chapter.outline.status = 'approved';
       chapter.updatedAt = new Date().toISOString();
-
       await project.save();
-      console.log(`[NovelWorker] Chapter ${chapter.number} written successfully (${chapter.wordCount} words) and saved.`);
 
-      // ── STEP 4: CONTINUITY OBSERVATION & LEDGER UPDATES ────────────────────
-      // After a chapter is written, we analyze the prose for new permanent narrative
-      // facts (e.g. death of a character, location shifts, item acquisitions).
-      // We extract these and write them to the ledger so the next chapter's prompt
-      // context is automatically aware of them.
-      // ────────────────────────────────────────────────────────────────────────
+      console.log(
+        `[NovelWorker] Chapter ${chapter.number} written and saved ` +
+        `(${chapter.wordCount} words${enableReviewPass ? ', reviewed' : ''}).`
+      );
+
+      // ── STEP 4: CONTINUITY LEDGER UPDATE ─────────────────────────────────
+      // After a chapter is finalised, we analyse the prose for new permanent
+      // narrative facts. These facts are appended to the ledger so the next
+      // chapter's context automatically knows what state the world is in.
+      //
+      // We use the continuityService rather than inline code to:
+      //   - Keep the worker focused on orchestration, not extraction logic
+      //   - Allow the extraction prompt to be improved without touching the worker
+      //   - Make the service independently testable
+      // ─────────────────────────────────────────────────────────────────────
       try {
-        console.log(`[NovelWorker] Observing continuity changes for Chapter ${chapter.number}...`);
-        const observationResponse = await client.chat.completions.create({
-          model: MODEL,
-          response_format: { type: 'json_object' },
-          temperature: 0, // strict factual extraction
-          messages: [
-            {
-              role: 'system',
-              content: 'Extract new narrative facts established in the chapter prose. Return JSON with key "facts" containing an array of strings. Capture only permanent changes: deaths, injuries, item transfers, or secret reveals. If none, return empty array.',
-            },
-            {
-              role: 'user',
-              content: `Chapter Outline Purpose: ${chapter.outline.purpose}\nChapter Prose Extract:\n${prose.slice(-1500)}`, // check last 1500 chars for conclusion outcomes
-            },
-          ],
-        });
+        console.log(`[NovelWorker] Updating continuity ledger for Chapter ${chapter.number}...`);
+        const updatedLedger = await updateLedger(
+          chapter,
+          project.continuityLedger,
+          user.openaiKey,
+          chapterId // clears old facts for this chapter when regenerating
+        );
+        project.continuityLedger = updatedLedger;
 
-        
-        const obsRaw = observationResponse.choices[0]?.message?.content || '{"facts":[]}';
-        const obsTokens = observationResponse.usage?.total_tokens || 0;
-        const obsCost = (obsTokens / 1000000) * 10.00;
-        user.currentSpend += obsCost;
+        const ledgerTokens = getLastLedgerTokenCount();
+        const ledgerCost = (ledgerTokens / 1_000_000) * COST_PER_M_TOKENS;
+        user.currentSpend += ledgerCost;
         await user.save();
+        await project.save();
 
-        const obsParsed = JSON.parse(obsRaw);
-        if (Array.isArray(obsParsed.facts)) {
-          // If regenerating, clear out any previous facts recorded for this chapter
-          if (chapterId) {
-            project.continuityLedger.entries = project.continuityLedger.entries.filter(
-              (entry: any) => entry.chapterNumber !== chapter.number
-            );
-          }
-          
-          obsParsed.facts.forEach((fact: string) => {
-            project.continuityLedger.entries.push({
-              id: `fact-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-              chapterNumber: chapter.number,
-              factDetails: fact,
-              status: 'active',
-              createdAt: new Date().toISOString(),
-            });
-          });
-          await project.save();
-          console.log(`[NovelWorker] Added ${obsParsed.facts.length} new facts to continuity ledger.`);
-        }
-      } catch (err: any) {
-        console.error(`[NovelWorker] Continuity extraction failed:`, err.message);
+        const newFactCount = updatedLedger.entries.filter(
+          (e: any) => e.chapterNumber === chapter.number
+        ).length;
+        console.log(`[NovelWorker] Ledger updated: added ${newFactCount} new facts.`);
+      } catch (ledgerErr: any) {
+        // Ledger errors are non-fatal — missing facts degrade quality slightly
+        // but do not block the generation of subsequent chapters.
+        console.error(`[NovelWorker] Ledger update failed for Chapter ${chapter.number}: ${ledgerErr.message}`);
       }
-    }
+    } // end chapter loop
 
     // Mark project as completed
     project.status = 'completed';
     project.updatedAt = new Date().toISOString();
     await project.save();
 
-    console.log(`[NovelWorker] Completed generation of all chapters for project: ${projectId}`);
+    const totalSpend = user.currentSpend.toFixed(4);
+    console.log(
+      `[NovelWorker] All chapters complete for project: ${projectId}. ` +
+      `Total session spend: ~$${totalSpend}`
+    );
     return { success: true, projectId };
   },
   {
     connection,
-    concurrency: 1, // run one novel generation job at a time to prevent server overload
-    limiter: {
-      max: 10,
-      duration: 10000,
-    },
+    concurrency: 1, // One novel job at a time to prevent server overload and Redis contention
+    limiter: { max: 10, duration: 10000 },
   }
 );
 
