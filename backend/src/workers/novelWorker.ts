@@ -25,9 +25,9 @@ const MODEL = process.env.OPENAI_MODEL || 'gpt-4o-mini';
 //   Step 4 — Continuity Ledger   : extract new facts via continuityService and update ledger
 // ─────────────────────────────────────────────────────────────────────────────
 
-// Use a plain object connection config to avoid ioredis version mismatches
-// between the top-level ioredis package and BullMQ's bundled ioredis.
-const connection = { host: 'localhost', port: 6379 };
+import { getRedisOptions } from '../config/db';
+
+const connection = getRedisOptions();
 
 // Cost per 1M tokens (rough blended gpt-4o-mini rate used for spend tracking)
 const COST_PER_M_TOKENS = 10.00;

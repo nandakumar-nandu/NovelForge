@@ -1,7 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
-import { connectMongoDB, connectRedis, getDbStatus } from './config/db';
+import { connectMongoDB, connectRedis, getDbStatus, getRedisOptions } from './config/db';
 import jwt from 'jsonwebtoken';
 import { User } from './models/User';
 import { authenticateToken, AuthRequest } from './middleware/auth';
@@ -37,7 +37,7 @@ const io = new Server(httpServer, {
 // Broadcast BullMQ progress to Socket.io clients
 // Use a plain object connection config to avoid ioredis version mismatches.
 const queueEvents = new QueueEvents('novel-generation', {
-  connection: { host: 'localhost', port: 6379 }
+  connection: getRedisOptions()
 });
 
 queueEvents.on('progress', ({ jobId, data }) => {

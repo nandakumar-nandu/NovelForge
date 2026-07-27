@@ -5,7 +5,21 @@ import dotenv from 'dotenv';
 dotenv.config();
 
 const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/novelforge';
-const REDIS_URI = process.env.REDIS_URI || 'redis://localhost:6379';
+const REDIS_URI = process.env.REDIS_URL || process.env.REDIS_URI || 'redis://localhost:6379';
+
+export function getRedisOptions() {
+  try {
+    const parsed = new URL(REDIS_URI);
+    return {
+      host: parsed.hostname || '127.0.0.1',
+      port: parseInt(parsed.port || '6379', 10),
+      username: parsed.username || undefined,
+      password: parsed.password || undefined,
+    };
+  } catch (e) {
+    return { host: '127.0.0.1', port: 6379 };
+  }
+}
 
 let redisClient: Redis | null = null;
 let isMongoConnected = false;
@@ -19,7 +33,7 @@ export async function connectMongoDB() {
     });
 
     mongoose.connection.on('error', (err) => {
-      console.error('MongoDB connection error:', err);
+      console.error('MongoDB connection error:', err.message);
       isMongoConnected = false;
     });
 
@@ -29,8 +43,8 @@ export async function connectMongoDB() {
     });
 
     await mongoose.connect(MONGODB_URI);
-  } catch (error) {
-    console.error('Failed to connect to MongoDB:', error);
+  } catch (error: any) {
+    console.error('Failed to connect to MongoDB:', error.message || error);
     isMongoConnected = false;
   }
 }
@@ -55,7 +69,7 @@ export function connectRedis() {
     });
 
     redisClient.on('error', (err) => {
-      console.error('Redis connection error:', err);
+      console.error('Redis connection error:', err.message);
       isRedisConnected = false;
     });
 
@@ -68,8 +82,8 @@ export function connectRedis() {
     redisClient.connect().catch((err) => {
       console.error('Initial Redis connection failed:', err.message);
     });
-  } catch (error) {
-    console.error('Failed to create Redis client:', error);
+  } catch (error: any) {
+    console.error('Failed to create Redis client:', error.message || error);
     isRedisConnected = false;
   }
   return redisClient;
