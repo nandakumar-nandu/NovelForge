@@ -110,6 +110,14 @@ io.on('connection', (socket: Socket) => {
 app.use(cors());
 app.use(express.json());
 
+// Normalize /api prefix so all endpoints match whether requested with or without /api
+app.use((req, _res, next) => {
+  if (req.url.startsWith('/api/')) {
+    req.url = req.url.replace(/^\/api/, '');
+  }
+  next();
+});
+
 // Basic GET /health endpoint
 app.get('/health', (req, res) => {
   const dbStatus = getDbStatus();
@@ -128,7 +136,7 @@ app.get('/health', (req, res) => {
 });
 
 
-app.post('/auth/register', async (req, res) => {
+const handleRegister = async (req: express.Request, res: express.Response) => {
   try {
     const { email, password } = req.body;
     const existing = await User.findOne({ email });
@@ -138,9 +146,9 @@ app.post('/auth/register', async (req, res) => {
     const token = jwt.sign({ userId: user._id }, process.env.JWT_SECRET || 'supersecret');
     res.json({ token, user: { email: user.email, maxSpendLimit: user.maxSpendLimit } });
   } catch (error: any) { res.status(500).json({ error: error.message }); }
-});
+};
 
-app.post('/auth/login', async (req, res) => {
+const handleLogin = async (req: express.Request, res: express.Response) => {
   try {
     const { email, password } = req.body;
     const user: any = await User.findOne({ email });
@@ -150,7 +158,13 @@ app.post('/auth/login', async (req, res) => {
     const token = jwt.sign({ userId: user._id }, process.env.JWT_SECRET || 'supersecret');
     res.json({ token, user: { email: user.email, openaiKey: user.openaiKey, maxSpendLimit: user.maxSpendLimit, currentSpend: user.currentSpend } });
   } catch (error: any) { res.status(500).json({ error: error.message }); }
-});
+};
+
+app.post('/auth/register', handleRegister);
+app.post('/api/auth/register', handleRegister);
+
+app.post('/auth/login', handleLogin);
+app.post('/api/auth/login', handleLogin);
 
 app.get('/user/settings', authenticateToken, async (req: AuthRequest, res: express.Response) => {
   try {
