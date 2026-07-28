@@ -13,7 +13,9 @@ export const authenticateToken = (req: AuthRequest, res: Response, next: NextFun
 
   if (!token) return res.status(401).json({ error: 'Access token missing' });
 
-  jwt.verify(token, JWT_SECRET, (err: any, decoded: any) => {
+  const secret = process.env.JWT_SECRET || 'supersecret';
+
+  jwt.verify(token, secret, (err: any, decoded: any) => {
     if (err) return res.status(403).json({ error: 'Invalid token' });
     req.userId = decoded.userId;
     next();
