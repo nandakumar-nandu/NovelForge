@@ -141,11 +141,28 @@ const handleRegister = async (req: express.Request, res: express.Response) => {
     const { email, password } = req.body;
     const existing = await User.findOne({ email });
     if (existing) return res.status(400).json({ error: 'Email in use' });
+
+    // Safely drop legacy MongoDB Atlas index if it exists
+    User.collection.dropIndex('username_1').catch(() => {});
+
     const user = new User({ email, password });
     await user.save();
     const token = jwt.sign({ userId: user._id }, process.env.JWT_SECRET || 'supersecret');
     res.json({ token, user: { email: user.email, maxSpendLimit: user.maxSpendLimit } });
-  } catch (error: any) { res.status(500).json({ error: error.message }); }
+  } catch (error: any) { 
+    if (error.code === 11000 && error.message.includes('username')) {
+      try {
+        await User.collection.dropIndex('username_1');
+        const user = new User({ email: req.body.email, password: req.body.password });
+        await user.save();
+        const token = jwt.sign({ userId: user._id }, process.env.JWT_SECRET || 'supersecret');
+        return res.json({ token, user: { email: user.email, maxSpendLimit: user.maxSpendLimit } });
+      } catch (e: any) {
+        return res.status(500).json({ error: e.message });
+      }
+    }
+    res.status(500).json({ error: error.message }); 
+  }
 };
 
 const handleLogin = async (req: express.Request, res: express.Response) => {
