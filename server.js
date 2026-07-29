@@ -1,4 +1,3 @@
-const path = require('path');
 const express = require('express');
 
 // Import the compiled Express backend app
@@ -6,18 +5,18 @@ const backendApp = require('./backend/dist/index.js').default || require('./back
 
 const PORT = process.env.PORT || 5000;
 
-// 1. Serve static production assets built by Vite into frontend/dist
-backendApp.use(express.static(path.join(__dirname, 'frontend', 'dist')));
-
-// 2. SPA Client Fallback: Any non-API route serves frontend/dist/index.html
-backendApp.get('*', (req, res, next) => {
-  // If the request is for an API endpoint or socket.io, let Express handle it
-  if (req.path.startsWith('/api') || req.path.startsWith('/auth') || req.path.startsWith('/socket.io')) {
-    return next();
-  }
-  res.sendFile(path.join(__dirname, 'frontend', 'dist', 'index.html'));
+// Root API Status Endpoint for Hostinger Pure Backend Server
+backendApp.get('/', (req, res) => {
+  res.json({
+    status: 'online',
+    service: 'NovelForge Dedicated AI API Backend',
+    version: '1.0.0',
+    endpoints: {
+      health: '/health',
+      auth: '/api/auth',
+      projects: '/api/projects'
+    }
+  });
 });
 
-// Note: backend/src/index.ts already calls httpServer.listen(PORT),
-// so requiring backend/dist/index.js automatically starts the HTTP & WebSocket server.
-console.log('[Hostinger Root Launcher] Mounted static frontend and backend routes.');
+console.log('[Hostinger API Launcher] Mounted pure backend API routes.');
