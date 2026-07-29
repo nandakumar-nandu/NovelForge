@@ -27,9 +27,15 @@ let isRedisConnected = false;
 
 export async function connectMongoDB() {
   try {
-    mongoose.connection.on('connected', () => {
+    mongoose.connection.on('connected', async () => {
       console.log('🍃 [MongoDB] Database connected successfully');
       isMongoConnected = true;
+      try {
+        await mongoose.connection.db?.collection('users').dropIndex('username_1');
+        console.log('Successfully dropped legacy username_1 index');
+      } catch (e) {
+        // Index didn't exist or already dropped
+      }
     });
 
     mongoose.connection.on('error', (err) => {
