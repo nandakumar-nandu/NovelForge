@@ -4,7 +4,13 @@ import dotenv from 'dotenv';
 
 dotenv.config();
 
-const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/novelforge';
+let rawMongoUri = process.env.MONGODB_URI || 'mongodb://localhost:27017/novelforge';
+if (rawMongoUri.includes('.mongodb.net/?')) {
+  rawMongoUri = rawMongoUri.replace('.mongodb.net/?', '.mongodb.net/novelforge?');
+} else if (rawMongoUri.endsWith('.mongodb.net/')) {
+  rawMongoUri = rawMongoUri + 'novelforge';
+}
+const MONGODB_URI = rawMongoUri;
 const REDIS_URI = process.env.REDIS_URL || process.env.REDIS_URI || 'redis://localhost:6379';
 
 export function getRedisOptions() {
