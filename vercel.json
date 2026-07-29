@@ -5,15 +5,15 @@
   "rewrites": [
     {
       "source": "/api/(.*)",
-      "destination": "https://novelforge.kpebble.com/api/$1"
+      "destination": "https://novelforge-api.kpebble.com/api/$1"
     },
     {
       "source": "/auth/(.*)",
-      "destination": "https://novelforge.kpebble.com/auth/$1"
+      "destination": "https://novelforge-api.kpebble.com/auth/$1"
     },
     {
       "source": "/socket.io/(.*)",
-      "destination": "https://novelforge.kpebble.com/socket.io/$1"
+      "destination": "https://novelforge-api.kpebble.com/socket.io/$1"
     },
     {
       "source": "/(.*)",
