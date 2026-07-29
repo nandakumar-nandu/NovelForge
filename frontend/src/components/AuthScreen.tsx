@@ -18,7 +18,8 @@ export default function AuthScreen({ onLogin }: AuthScreenProps) {
     setError('');
 
     try {
-      const endpoint = isLogin ? '/api/auth/login' : '/api/auth/register';
+      const apiBase = import.meta.env.VITE_API_URL || 'https://novelforge-api.kpebble.com';
+      const endpoint = `${apiBase}${isLogin ? '/api/auth/login' : '/api/auth/register'}`;
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

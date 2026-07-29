@@ -186,7 +186,9 @@ export default function App() {
       ...options.headers,
       ...(savedToken ? { Authorization: `Bearer ${savedToken}` } : {})
     };
-    const res = await fetch(url, { ...options, headers });
+    const apiBase = import.meta.env.VITE_API_URL || 'https://novelforge-api.kpebble.com';
+    const fullUrl = url.startsWith('http') ? url : `${apiBase}${url}`;
+    const res = await fetch(fullUrl, { ...options, headers });
     if (res.status === 401 || res.status === 403) {
       console.warn('[Auth] Session expired or invalid token. Redirecting to login.');
       localStorage.removeItem('token');
@@ -304,7 +306,8 @@ export default function App() {
 
   // ── Socket.io: live job progress from BullMQ ──────────────────────────────────
   useEffect(() => {
-    const socket = io('/', { transports: ['websocket'], auth: { token } });
+    const apiBase = import.meta.env.VITE_API_URL || 'https://novelforge-api.kpebble.com';
+    const socket = io(apiBase, { transports: ['websocket'], auth: { token } });
 
     socket.on('job-progress', ({ jobId, progress }: { jobId: string; progress: number }) => {
       const proj = projects.find(p => p.id === jobId);
