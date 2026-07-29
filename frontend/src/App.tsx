@@ -186,7 +186,7 @@ export default function App() {
       ...options.headers,
       ...(savedToken ? { Authorization: `Bearer ${savedToken}` } : {})
     };
-    const apiBase = import.meta.env.VITE_API_URL || 'https://novelforge-api.kpebble.com';
+    const apiBase = (import.meta as any).env?.VITE_API_URL || 'https://novelforge-api.kpebble.com';
     const fullUrl = url.startsWith('http') ? url : `${apiBase}${url}`;
     const res = await fetch(fullUrl, { ...options, headers });
     if (res.status === 401 || res.status === 403) {
@@ -306,7 +306,7 @@ export default function App() {
 
   // ── Socket.io: live job progress from BullMQ ──────────────────────────────────
   useEffect(() => {
-    const apiBase = import.meta.env.VITE_API_URL || 'https://novelforge-api.kpebble.com';
+    const apiBase = (import.meta as any).env?.VITE_API_URL || 'https://novelforge-api.kpebble.com';
     const socket = io(apiBase, { transports: ['websocket'], auth: { token } });
 
     socket.on('job-progress', ({ jobId, progress }: { jobId: string; progress: number }) => {
