@@ -10,7 +10,7 @@ NovelForge is an AI-powered workspace for creating full-length novels. Instead o
 
 Experience the live deployment of NovelForge:
 
-🔗 **[https://www.novelforge.kpebble.com](https://www.novelforge.kpebble.com)**
+🔗 **[https://www.novelforge.nanduverse.com](https://www.novelforge.nanduverse.com)**
 
 > [!TIP]
 > Click **"Explore Demo Sandbox"**
